@@ -1,17 +1,27 @@
 #!/bin/sh
-# Entrypoint: redis.conf 템플릿 내 환경변수 치환 후 redis-server 실행
-set -e
+set -eu
+umask 077
 
-CONF_SOURCE="/usr/local/etc/redis/redis.conf"
-CONF_RENDERED="/tmp/redis.conf"
-
-if [ -f "$CONF_SOURCE" ]; then
-  echo "[INFO] Rendering redis.conf with environment variables..."
-  envsubst < "$CONF_SOURCE" > "$CONF_RENDERED"
-else
-  echo "[WARN] redis.conf not found, using default config"
-  CONF_RENDERED="$CONF_SOURCE"
+. /usr/local/bin/sentinel-discovery.sh
+: "${REDIS_ANNOUNCE_IP:?REDIS_ANNOUNCE_IP is required}"
+: "${REDIS_MASTER_PASSWORD:?REDIS_MASTER_PASSWORD is required}"
+if ! validate_redis_topology; then
+  echo "[ERROR] Invalid Redis host topology or announce IP" >&2
+  exit 1
 fi
 
-echo "[INFO] Starting Redis Server..."
-exec redis-server "$CONF_RENDERED"
+trap 'exit 0' TERM INT
+echo "[INFO] Waiting for Redis Sentinel master agreement..."
+until master_ip=$(discover_redis_master); do
+  sleep 2
+done
+
+conf=/tmp/redis.conf
+envsubst < /usr/local/etc/redis/redis.conf > "$conf"
+if [ "$master_ip" != "$REDIS_ANNOUNCE_IP" ]; then
+  printf '\nreplicaof %s 6379\nreplica-serve-stale-data no\n' "$master_ip" >> "$conf"
+  echo "[INFO] Starting Redis as replica of $master_ip:6379"
+else
+  echo "[INFO] Starting Redis as the Sentinel-selected master"
+fi
+exec redis-server "$conf"
