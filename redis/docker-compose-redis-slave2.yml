@@ -12,13 +12,15 @@ services:
       - ./data:/data
       - ./redis-slave.conf:/usr/local/etc/redis/redis.conf
       - ./docker-entrypoint-redis.sh:/usr/local/bin/docker-entrypoint-redis.sh
+      - ./sentinel-discovery.sh:/usr/local/bin/sentinel-discovery.sh:ro
     ports:
       - "6379:6379"
     env_file:
       - .env
     environment:
       - TZ=Asia/Seoul
-      - REDIS_MASTER_PASSWORD=${REDIS_MASTER_PASSWORD}
+      - REDIS_MASTER_PASSWORD=${REDIS_MASTER_PASSWORD:?REDIS_MASTER_PASSWORD is required}
+      - REDIS_ANNOUNCE_IP=${REDIS_ANNOUNCE_IP:?REDIS_ANNOUNCE_IP is required}
     networks:
       - 8llow8llowme-net
     logging:
@@ -39,13 +41,16 @@ services:
     volumes:
       - ./sentinel.conf:/etc/redis/sentinel.conf
       - ./docker-entrypoint-sentinel.sh:/usr/local/bin/docker-entrypoint-sentinel.sh
+      - ./sentinel-discovery.sh:/usr/local/bin/sentinel-discovery.sh:ro
+      - sentinel-state:/var/lib/redis-sentinel
     ports:
       - "26379:26379"
     env_file:
       - .env
     environment:
       - TZ=Asia/Seoul
-      - REDIS_MASTER_PASSWORD=${REDIS_MASTER_PASSWORD}
+      - REDIS_MASTER_PASSWORD=${REDIS_MASTER_PASSWORD:?REDIS_MASTER_PASSWORD is required}
+      - REDIS_ANNOUNCE_IP=${REDIS_ANNOUNCE_IP:?REDIS_ANNOUNCE_IP is required}
     networks:
       - 8llow8llowme-net
     logging:
@@ -58,3 +63,6 @@ networks:
   8llow8llowme-net:
     name: 8llow8llowme-net
     driver: bridge
+
+volumes:
+  sentinel-state:

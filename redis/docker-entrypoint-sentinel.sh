@@ -1,21 +1,26 @@
 #!/bin/sh
-# Entrypoint: sentinel.conf에서 환경변수 치환 후 redis-sentinel 실행
-# - 템플릿 파일명을 sentinel.conf로 통일 (직접 덮어쓰기 방지 위해 임시 파일 사용)
+set -eu
+umask 077
 
-set -e
-
-CONF_SOURCE="/etc/redis/sentinel.conf"     # 원본 (환경변수 placeholder 포함)
-CONF_RENDERED="/tmp/sentinel.conf"         # 실제 적용용 임시 파일
-
-# sentinel.conf 파일이 존재하면 envsubst로 환경변수 치환하여 임시 파일 생성
-if [ -f "$CONF_SOURCE" ]; then
-  echo "[INFO] Rendering sentinel.conf with environment variables..."
-  envsubst < "$CONF_SOURCE" > "$CONF_RENDERED"
-else
-  echo "[WARN] sentinel.conf not found, using default config"
-  CONF_RENDERED="$CONF_SOURCE"
+. /usr/local/bin/sentinel-discovery.sh
+: "${REDIS_ANNOUNCE_IP:?REDIS_ANNOUNCE_IP is required}"
+: "${REDIS_MASTER_PASSWORD:?REDIS_MASTER_PASSWORD is required}"
+if ! validate_redis_topology; then
+  echo "[ERROR] Invalid Redis host topology or announce IP" >&2
+  exit 1
 fi
 
-# redis-sentinel 실행 (PID 1 유지)
-echo "[INFO] Starting Redis Sentinel..."
-exec redis-sentinel "$CONF_RENDERED"
+conf=/var/lib/redis-sentinel/sentinel.conf
+if [ ! -s "$conf" ]; then
+  if ! REDIS_SENTINEL_INITIAL_MASTER_IP=$(discover_redis_master); then
+    REDIS_SENTINEL_INITIAL_MASTER_IP=$REDIS_SENTINEL_BOOTSTRAP_IP
+  fi
+  export REDIS_SENTINEL_INITIAL_MASTER_IP
+  tmp=$(mktemp "$conf.XXXXXX")
+  envsubst < /etc/redis/sentinel.conf > "$tmp"
+  mv "$tmp" "$conf"
+  echo "[INFO] Initialized Sentinel with master seed $REDIS_SENTINEL_INITIAL_MASTER_IP:6379"
+fi
+
+echo "[INFO] Starting Redis Sentinel with persisted state"
+exec redis-sentinel "$conf"
