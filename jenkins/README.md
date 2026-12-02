@@ -64,6 +64,7 @@ jenkins/
 ├── docker-compose-jenkins-controller.yml      # controller 전용 compose
 ├── docker-compose-jenkins-builder-agent.yml   # builder agent 전용 compose
 ├── docker-compose-jenkins-deploy-agent.yml    # deploy agent 전용 compose
+├── docker-compose-jenkins-deploy-agent.trading-desk-fence.yml  # backend-prod-agent 에만 더하는 trading-desk 배포 펜스 마운트(#72)
 ├── jenkins-controller.Dockerfile              # controller 이미지
 ├── jenkins-builder-agent.Dockerfile           # builder agent 이미지
 ├── jenkins-deploy-agent.Dockerfile            # deploy agent 이미지
@@ -366,3 +367,31 @@ deploy agent 도 각 서버에서 같은 방식으로 다시 빌드합니다.
   `trading-desk-github`(Username with password: fine-grained PAT, 그 저장소 Contents · Actions · Metadata 읽기만. 홈랩 GitHub App 을 설치할 수 있으면 그 App credential).
   전역 env `VAULT_ADDR` 를 씁니다(commerce-foundry 때 추가).
 - 첫 배포는 develop 에서 **Build with Parameters → `FORCE_DEPLOY=true`** 로 백엔드 → 웹. 그다음 `ROLLBACK_DRILL=true` 로 되돌림을 한 번 시험합니다.
+
+### trading-desk 배포 펜스 (#72, 2026-12-02)
+
+trading-desk 백엔드 역할별 배포(api · collector · analyst 중 바뀐 것만 교체)는 Jenkins 잡과 손 배포(ssh)가 backend-server 의
+`/var/lib/trading-desk/deploy-fence` 를 **같은 경로 · 같은 UID** 로 `flock` 해 서로를 직렬화합니다. agent 안의 Jenkins 프로세스는
+`jenkins`(uid 1000)로 돌고, 호스트 ssh 계정 `followfollowme` 도 uid 1000 이라 둘이 같은 소유자입니다.
+
+1. 호스트에 디렉터리를 만듭니다(배포 계정에 비밀번호 없는 sudo 가 없어 docker 로 만듭니다).
+
+   ```bash
+   docker run --rm --entrypoint sh -v /var/lib:/host-var-lib jenkins-deploy-agent:latest -c \
+     'mkdir -p /host-var-lib/trading-desk/deploy-fence && chown 1000:1000 /host-var-lib/trading-desk/deploy-fence && chmod 700 /host-var-lib/trading-desk/deploy-fence'
+   ```
+
+2. `backend-prod-agent` 만 override 를 더해 다시 띄웁니다. 다른 agent 는 기본 compose 그대로입니다. 실행 중인 빌드가 없을 때 합니다.
+
+   ```bash
+   cd ~/infra/jenkins
+   docker compose --env-file .env.backend-prod -f docker-compose-jenkins-deploy-agent.yml \
+     -f docker-compose-jenkins-deploy-agent.trading-desk-fence.yml config -q
+   docker compose --env-file .env.backend-prod -f docker-compose-jenkins-deploy-agent.yml \
+     -f docker-compose-jenkins-deploy-agent.trading-desk-fence.yml up -d
+   ```
+
+3. 확인: `docker exec -u jenkins backend-prod-agent stat -c '%a %u' /var/lib/trading-desk/deploy-fence` → `700 1000`, Jenkins 노드 Connected.
+
+되돌리기: override 없이 기본 compose 로 `up -d` 하면 마운트가 빠집니다. 그 전에 Jenkins 전역 env `TD_SPLIT_JOBS_ENABLED` 를 지우고
+펜스 아래 `active` 인계가 없는지 확인합니다(앱 레포 `deploy/jenkins/README.md` "중단된 릴리스").

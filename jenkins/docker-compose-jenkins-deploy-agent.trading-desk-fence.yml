@@ -1,0 +1,15 @@
+# backend-prod-agent 전용 override 입니다(#72). 기본 deploy agent compose 와 함께 씁니다.
+#
+#   docker compose --env-file .env.backend-prod \
+#     -f docker-compose-jenkins-deploy-agent.yml \
+#     -f docker-compose-jenkins-deploy-agent.trading-desk-fence.yml up -d
+#
+# trading-desk 백엔드 역할별 배포(앱 레포 deploy/jenkins/README.md)는 Jenkins 잡과 손 배포(ssh)가
+# 호스트의 같은 디렉터리를 같은 경로 · 같은 UID(1000)로 잠가 서로를 직렬화합니다.
+# 디렉터리는 호스트에서 먼저 만듭니다(uid 1000, mode 700) — README "trading-desk 배포 펜스" 절.
+# 애플리케이션 컨테이너에는 연결하지 않습니다.
+
+services:
+  jenkins-deploy-agent:
+    volumes:
+      - /var/lib/trading-desk/deploy-fence:/var/lib/trading-desk/deploy-fence
