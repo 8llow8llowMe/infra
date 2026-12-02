@@ -34,6 +34,19 @@ read_env() {
 KAFKA_IMAGE=$(read_env KAFKA_IMAGE)
 KAFKA_CLUSTER_ID=$(read_env KAFKA_CLUSTER_ID)
 KAFKA_EXTERNAL_HOST=$(read_env KAFKA_EXTERNAL_HOST)
+KAFKA_SECURITY_DIR=$(read_env KAFKA_SECURITY_DIR)
+KAFKA_SECURE_BIND_IP=$(read_env KAFKA_SECURE_BIND_IP)
+
+if [ -z "$KAFKA_SECURITY_DIR" ] || [ -z "$KAFKA_SECURE_BIND_IP" ]; then
+  echo "Kafka 인증 파일 경로 KAFKA_SECURITY_DIR과 사설 IP KAFKA_SECURE_BIND_IP가 필요합니다." >&2
+  exit 1
+fi
+for file in broker.p12 broker-password scram-jaas.conf; do
+  if [ ! -f "$KAFKA_SECURITY_DIR/$file" ]; then
+    echo "Kafka 보안 파일이 없습니다: $file" >&2
+    exit 1
+  fi
+done
 KAFKA_1_DATA_DIR=$(read_env KAFKA_1_DATA_DIR)
 KAFKA_2_DATA_DIR=$(read_env KAFKA_2_DATA_DIR)
 KAFKA_3_DATA_DIR=$(read_env KAFKA_3_DATA_DIR)
@@ -155,7 +168,7 @@ docker compose --env-file .env -f docker-compose-kafka.yml up -d
 echo ""
 echo "Kafka 3노드 클러스터가 시작되었습니다. (${KAFKA_IMAGE})"
 echo "클러스터 ID: ${KAFKA_CLUSTER_ID}"
-echo "내부 Docker 네트워크 bootstrap servers: kafka-1:9092,kafka-2:9092,kafka-3:9092"
+echo "내부 Docker 네트워크 bootstrap servers: kafka-internal-1:9092,kafka-internal-2:9092,kafka-internal-3:9092"
 echo "외부 bootstrap servers: ${KAFKA_EXTERNAL_HOST}:${KAFKA_1_EXTERNAL_PORT},${KAFKA_EXTERNAL_HOST}:${KAFKA_2_EXTERNAL_PORT},${KAFKA_EXTERNAL_HOST}:${KAFKA_3_EXTERNAL_PORT}"
 echo "Kafka UI: http://localhost:${KAFKA_UI_PORT}"
 echo ""
@@ -165,4 +178,4 @@ echo "  docker logs -f kafka-1"
 echo "  docker logs -f ${KAFKA_UI_CONTAINER_NAME}"
 echo ""
 echo "quorum 확인:"
-echo "  docker exec -it kafka-1 /opt/kafka/bin/kafka-metadata-quorum.sh --bootstrap-server localhost:9092 describe --status"
+echo "  docker exec -it kafka-1 /opt/kafka/bin/kafka-metadata-quorum.sh --bootstrap-server kafka-internal-1:9092 describe --status"
