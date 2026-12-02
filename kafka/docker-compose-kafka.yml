@@ -15,9 +15,17 @@ x-kafka-common-environment: &kafka_common_environment
   CLUSTER_ID: ${KAFKA_CLUSTER_ID}
   KAFKA_PROCESS_ROLES: broker,controller
   KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-  # 컨테이너 내부 포트는 고정: PLAINTEXT 9092 / CONTROLLER 9093 / EXTERNAL 19092
-  KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:19092
-  KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT
+  # 컨테이너 내부 포트는 고정: PLAINTEXT 9092 / CONTROLLER 9093 / SASL_SSL 19092
+  KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,SASL_SSL:SASL_SSL
+  KAFKA_SASL_ENABLED_MECHANISMS: SCRAM-SHA-512
+  KAFKA_OPTS: -Djava.security.auth.login.config=/etc/kafka/secrets/scram-jaas.conf
+  KAFKA_SSL_KEYSTORE_TYPE: PKCS12
+  KAFKA_SSL_KEYSTORE_FILENAME: broker.p12
+  KAFKA_SSL_KEY_CREDENTIALS: broker-password
+  KAFKA_SSL_KEYSTORE_CREDENTIALS: broker-password
+  KAFKA_AUTHORIZER_CLASS_NAME: org.apache.kafka.metadata.authorizer.StandardAuthorizer
+  KAFKA_ALLOW_EVERYONE_IF_NO_ACL_FOUND: "false"
+  KAFKA_SUPER_USERS: User:ANONYMOUS
   KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
   # KRaft controller quorum. 과반 합의(Raft)라 홀수 노드로 구성한다 (3노드 = 1대 장애 허용).
   #
@@ -26,7 +34,7 @@ x-kafka-common-environment: &kafka_common_environment
   # --initial-controllers 를 넘겨야 하는데, 공식 이미지의 자동 포맷은 --cluster-id 만 사용해
   # 이 옵션을 지원하지 않는다. 그래서 compose 로 관리하는 이 구성은 정적 voters 를 유지한다.
   # (전환 절차는 README "동적 quorum 전환" 참고)
-  KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-1:9093,2@kafka-2:9093,3@kafka-3:9093
+  KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-internal-1:9093,2@kafka-internal-2:9093,3@kafka-internal-3:9093
   # 로그 저장 경로. 공식 이미지 기본값은 /tmp 아래라 반드시 명시하고 볼륨을 붙여야 데이터가 남는다.
   KAFKA_LOG_DIRS: /var/lib/kafka/data
   KAFKA_NUM_PARTITIONS: ${KAFKA_NUM_PARTITIONS}
@@ -37,17 +45,25 @@ x-kafka-common-environment: &kafka_common_environment
   KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: ${KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR}
   KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: ${KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR}
   KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: ${KAFKA_TRANSACTION_STATE_LOG_MIN_ISR}
-  KAFKA_AUTO_CREATE_TOPICS_ENABLE: ${KAFKA_AUTO_CREATE_TOPICS_ENABLE}
+  KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
   KAFKA_DELETE_TOPIC_ENABLE: ${KAFKA_DELETE_TOPIC_ENABLE}
   KAFKA_LOG_RETENTION_HOURS: ${KAFKA_LOG_RETENTION_HOURS}
   KAFKA_LOG_SEGMENT_BYTES: ${KAFKA_LOG_SEGMENT_BYTES}
   KAFKA_MESSAGE_MAX_BYTES: ${KAFKA_MESSAGE_MAX_BYTES}
   KAFKA_HEAP_OPTS: ${KAFKA_HEAP_OPTS}
 
+x-kafka-security-files: &kafka_security_files
+  type: bind
+  source: ${KAFKA_SECURITY_DIR:?Kafka 보안 파일 디렉터리가 필요합니다}
+  target: /etc/kafka/secrets
+  read_only: true
+  bind:
+    create_host_path: false
+
 x-kafka-healthcheck: &kafka_healthcheck
   test:
     - CMD-SHELL
-    - /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list >/dev/null 2>&1
+    - /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka-internal-$${KAFKA_NODE_ID}:9092 --list >/dev/null 2>&1
   interval: 20s
   timeout: 10s
   retries: 10
@@ -71,65 +87,80 @@ services:
     container_name: kafka-1
     restart: unless-stopped
     ports:
-      - "${KAFKA_1_EXTERNAL_PORT}:19092"
+      - "${KAFKA_SECURE_BIND_IP:?Kafka 바인드 IP가 필요합니다}:${KAFKA_1_EXTERNAL_PORT}:19092"
     environment:
       <<: *kafka_common_environment
       KAFKA_NODE_ID: "1"
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-1:9092,EXTERNAL://${KAFKA_EXTERNAL_HOST}:${KAFKA_1_EXTERNAL_PORT}
+      KAFKA_LISTENERS: PLAINTEXT://${KAFKA_PRIVATE_IP_PREFIX:-172.31.249}.11:9092,CONTROLLER://${KAFKA_PRIVATE_IP_PREFIX:-172.31.249}.11:9093,SASL_SSL://:19092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-internal-1:9092,SASL_SSL://${KAFKA_EXTERNAL_HOST:?Kafka 접속 주소가 필요합니다}:${KAFKA_1_EXTERNAL_PORT}
     deploy:
       <<: *kafka_deploy
     volumes:
       # 공식 이미지는 UID/GID 1000(appuser)으로 실행되므로 호스트 디렉터리 소유자를 맞춰야 한다.
       # install-kafka.sh 가 디렉터리 생성 시 chown 을 시도한다.
       - ${KAFKA_1_DATA_DIR}:/var/lib/kafka/data
+      - *kafka_security_files
     healthcheck:
       <<: *kafka_healthcheck
     logging:
       <<: *default-logging
     networks:
-      - 8llow8llowme-net
+      kafka-private:
+        ipv4_address: ${KAFKA_PRIVATE_IP_PREFIX:-172.31.249}.11
+        aliases: [kafka-internal-1]
+      kafka-edge: {}
 
   kafka-2:
     image: ${KAFKA_IMAGE}
     container_name: kafka-2
     restart: unless-stopped
     ports:
-      - "${KAFKA_2_EXTERNAL_PORT}:19092"
+      - "${KAFKA_SECURE_BIND_IP:?Kafka 바인드 IP가 필요합니다}:${KAFKA_2_EXTERNAL_PORT}:19092"
     environment:
       <<: *kafka_common_environment
       KAFKA_NODE_ID: "2"
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-2:9092,EXTERNAL://${KAFKA_EXTERNAL_HOST}:${KAFKA_2_EXTERNAL_PORT}
+      KAFKA_LISTENERS: PLAINTEXT://${KAFKA_PRIVATE_IP_PREFIX:-172.31.249}.12:9092,CONTROLLER://${KAFKA_PRIVATE_IP_PREFIX:-172.31.249}.12:9093,SASL_SSL://:19092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-internal-2:9092,SASL_SSL://${KAFKA_EXTERNAL_HOST:?Kafka 접속 주소가 필요합니다}:${KAFKA_2_EXTERNAL_PORT}
     deploy:
       <<: *kafka_deploy
     volumes:
       - ${KAFKA_2_DATA_DIR}:/var/lib/kafka/data
+      - *kafka_security_files
     healthcheck:
       <<: *kafka_healthcheck
     logging:
       <<: *default-logging
     networks:
-      - 8llow8llowme-net
+      kafka-private:
+        ipv4_address: ${KAFKA_PRIVATE_IP_PREFIX:-172.31.249}.12
+        aliases: [kafka-internal-2]
+      kafka-edge: {}
 
   kafka-3:
     image: ${KAFKA_IMAGE}
     container_name: kafka-3
     restart: unless-stopped
     ports:
-      - "${KAFKA_3_EXTERNAL_PORT}:19092"
+      - "${KAFKA_SECURE_BIND_IP:?Kafka 바인드 IP가 필요합니다}:${KAFKA_3_EXTERNAL_PORT}:19092"
     environment:
       <<: *kafka_common_environment
       KAFKA_NODE_ID: "3"
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-3:9092,EXTERNAL://${KAFKA_EXTERNAL_HOST}:${KAFKA_3_EXTERNAL_PORT}
+      KAFKA_LISTENERS: PLAINTEXT://${KAFKA_PRIVATE_IP_PREFIX:-172.31.249}.13:9092,CONTROLLER://${KAFKA_PRIVATE_IP_PREFIX:-172.31.249}.13:9093,SASL_SSL://:19092
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-internal-3:9092,SASL_SSL://${KAFKA_EXTERNAL_HOST:?Kafka 접속 주소가 필요합니다}:${KAFKA_3_EXTERNAL_PORT}
     deploy:
       <<: *kafka_deploy
     volumes:
       - ${KAFKA_3_DATA_DIR}:/var/lib/kafka/data
+      - *kafka_security_files
     healthcheck:
       <<: *kafka_healthcheck
     logging:
       <<: *default-logging
     networks:
-      - 8llow8llowme-net
+      kafka-private:
+        ipv4_address: ${KAFKA_PRIVATE_IP_PREFIX:-172.31.249}.13
+        aliases: [kafka-internal-3]
+      kafka-edge: {}
 
   kafka-exporter:
     image: ${KAFKA_EXPORTER_IMAGE:-danielqsj/kafka-exporter:v1.8.0}
@@ -143,9 +174,9 @@ services:
       kafka-3:
         condition: service_healthy
     command:
-      - --kafka.server=kafka-1:9092
-      - --kafka.server=kafka-2:9092
-      - --kafka.server=kafka-3:9092
+      - --kafka.server=kafka-internal-1:9092
+      - --kafka.server=kafka-internal-2:9092
+      - --kafka.server=kafka-internal-3:9092
     ports:
       - "${KAFKA_EXPORTER_PORT:-9308}:9308"
     deploy:
@@ -155,7 +186,8 @@ services:
     logging:
       <<: *default-logging
     networks:
-      - 8llow8llowme-net
+      - kafka-private
+      - kafka-edge
 
   kafka-ui:
     image: ${KAFKA_UI_IMAGE}
@@ -174,7 +206,7 @@ services:
       TZ: ${TZ}
       DYNAMIC_CONFIG_ENABLED: "false"
       KAFKA_CLUSTERS_0_NAME: bosspick-kafka
-      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka-1:9092,kafka-2:9092,kafka-3:9092
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka-internal-1:9092,kafka-internal-2:9092,kafka-internal-3:9092
       # 로그인 폼 인증. 끄는 옵션을 두지 않는 이유는, 인증 없이 열리면 토픽 메시지 본문까지
       # 전부 열람 가능하기 때문이다.
       # 호스트 포트(18080)가 공개되어 있어 nginx 를 우회해도 이 인증은 적용된다.
@@ -193,9 +225,17 @@ services:
     logging:
       <<: *default-logging
     networks:
-      - 8llow8llowme-net
+      - kafka-private
+      - kafka-edge
 
 networks:
-  8llow8llowme-net:
-    name: 8llow8llowme-net
-    external: true
+  kafka-private:
+    driver: bridge
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+    ipam:
+      config:
+        - subnet: ${KAFKA_PRIVATE_IP_PREFIX:-172.31.249}.0/24
+  kafka-edge:
+    driver: bridge
