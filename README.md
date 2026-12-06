@@ -354,7 +354,7 @@ prod 의 DB 위치는 아직 정하지 않았습니다.
 | Jenkins 빌더 · Vault | `.10` 공유 |
 | Redis | 3노드 센티널 공유 — 키 prefix 로 프로젝트를 나눈다 |
 | Kafka | `.10` 공유 클러스터 EXTERNAL 리스너(`192.168.0.10:19092/29092/39092`). 토픽 namespace `commerce-foundry.<env>` — 앱이 만들지 않으므로 앱 레포 `backend/docker/kafka/topics.txt` 가 바뀌면 여기서 만든다(파티션 dev 3 · prod 6, RF 3, `<토픽>.dlt` 함께). dev 4개 + DLT 생성 · order · payment `MESSAGING_ENABLED=true`(2026-11-02, 결제 승인 소비 gate 는 앱 결정대로 OFF) |
-| MinIO | `.12`, 버킷 `commerce-foundry`(dev · prod 접두어) — 앱 레포 #9 이미지 업로드 |
+| MinIO | `.12`, 환경별 버킷 `commerce-foundry-dev`(2026-12-06, #77) · `commerce-foundry-prod`(운영 배포 때). 앱이 버킷 루트의 `products/`(익명 읽기) · `uploads/`(비공개, 1일 수명)를 쓰므로 접두어 대신 버킷을 나눈다. 버킷 한정 계정 · 쿼터 20GiB, 브라우저 PUT CORS · 본문 110m 는 nginx `minio.conf` 의 버킷 위치. Vault 키 `STORAGE_*` · Jenkins 전역 `COMMERCE_PRODUCT_DEV_STORAGE_ENABLED=true` |
 | Vault 경로(예정) | `kv/commerce-foundry/backend/{dev,prod}/env` · `kv/commerce-foundry/frontend/{dev,prod}/env`, AppRole `jenkins-commerce-foundry`, credential `commerce-foundry-vault-*` |
 | 배포 lock(예정) | `commerce-foundry-backend-deploy` · `commerce-foundry-frontend-deploy` |
 

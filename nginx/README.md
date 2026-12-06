@@ -157,6 +157,9 @@ location /.well-known/acme-challenge/ {
 - MinIO API와 MinIO Console 도메인 분리
 - 브라우저 기반 접근을 위한 CORS 헤더 포함
 - Console 접속 시 WebSocket 업그레이드 지원
+- `^~ /commerce-foundry-dev/`(#77): 어드민의 서명된 PUT 직접 업로드용. 본문 110m · 요청 버퍼링 끔, CORS 는
+  `00-commerce-foundry.conf` 의 `$cf_media_cors_origin` 에 있는 origin 에만 `GET, HEAD, PUT` 을 답합니다.
+  MinIO(RELEASE.2025-06)가 버킷 CORS 를 지원하지 않아 nginx 가 대신 답합니다. 운영 버킷을 열 때 같은 위치와 origin 을 더합니다.
 
 ### conf.d/kafka-ui.conf
 

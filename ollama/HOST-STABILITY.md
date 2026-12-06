@@ -70,6 +70,7 @@ docker compose --env-file .env -f docker-compose-jenkins-builder-agent.yml up -d
 - 호스트: 적용 전 used 21Gi · **swap 5.5Gi**, 적용 후 used 17Gi · swap 2.7Gi · available 13Gi.
 - **재생성 때 `AMD_GPU_RENDER_GROUP` 이 비어 있으면 ollama 가 `Unable to find group` 으로 뜨지 않습니다.** 자동 해석은 `install-ollama.sh` 안에서만 일어나므로 `docker compose up` 을 직접 쓸 때는 `.env` 에 숫자 GID 를 넣어 둡니다(ollama-01 = `993`). 이번에 약 1분 내려갔습니다.
 - builder 재생성 때 24시간째 멈춰 있던 commerce-foundry product-service PR-535 · PR-537 빌드(둘 다 PR 은 이미 머지)가 함께 정리됐습니다.
+- **2026-12-06 (#77):** builder executor 가 문서와 달리 4개로 늘어 있어 3Gi 상한에서 동시 Gradle 빌드가 OOM(dmesg `CONSTRAINT_MEMCG` 3회, commerce-foundry order-service `DaemonDisappearedException`)으로 죽었습니다. executor 4 → **2**, 메모리 3g → **6g**(`docker update`, 호스트 `.env` `JENKINS_BUILDER_MEM_LIMIT=6g`). 모델은 GTT 에 잡히므로(위) builder 6Gi 를 더해도 동시 최대 합계가 `MemTotal` 을 넘지 않는 범위로 봅니다. 빌드와 모델이 겹칠 때 `MemAvailable` 3Gi 아래가 지속되면 executor 1 로 되돌립니다.
 - controller 의 compose 는 아직 예전 단일 파일(`docker-compose-jenkins.yml`, 프로젝트명 `jenkins`)입니다. `docker-compose-jenkins-controller.yml` 로의 이관은 #55 에서 합니다. 그 전에 controller 를 compose 로 재생성하면 `docker update` 값이 사라집니다.
 
 ## 3. BIOS UMA
