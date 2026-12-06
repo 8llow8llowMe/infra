@@ -181,7 +181,7 @@ docker compose --env-file .env.frontend-dev -f docker-compose-jenkins-deploy-age
 | Jenkins 노드명 | 실제 서버 | Jenkins 라벨 | 역할 | 상태 |
 | --- | --- | --- | --- | --- |
 | `ai-host-builder` | ollama-01 (`192.168.0.10`) | `builder` `builder-backend` `builder-frontend` | Gradle build/test, Next.js install/build | 기동 중 — **`builder-frontend` 라벨 추가 필요** |
-| `backend-1-builder` | backend-1 (`192.168.0.13`, aarch64) | `builder-frontend-arm64` | commerce-foundry 프론트 **dev 배포 빌드**(배포 호스트와 같은 아키텍처 — sharp 네이티브) | 기동 중 (2026-11-01 Connected, `.env.builder-arm64`, mem 2g · cpus 3) |
+| ~~`backend-1-builder`~~ | backend-1 (`192.168.0.13`, aarch64) | ~~`builder-frontend-arm64`~~ | (내림) commerce-foundry 프론트 dev 빌드는 공용 x86 빌더가 arm64 sharp 를 함께 넣어 만든다(앱 레포 #618 · #619) | **2026-12-06 내림(#58)** — 노드 삭제, 컨테이너 `down`. 노드 설정 백업은 backend-1 `~/infra/jenkins/backend-1-builder.node-config.bak-20261206.xml`, 캐시 볼륨(`backend-1-builder_*`)은 남겨 둠 |
 | `backend-dev-agent` | main-server (`192.168.0.11`) | `deploy-backend-dev` | 백엔드 dev compose 배포 | 기동 중 |
 | `frontend-dev-agent` | main-server (`192.168.0.11`) | `deploy-frontend-dev` | 프론트 dev compose 배포 | 기동 중 (2026-09-03 `docker ps` 확인) |
 | `backend-dev2-agent` | backend-1 (`192.168.0.13`) | `deploy-backend-dev2` | 백엔드 dev 2 compose 배포 | 기동 중 (2026-11-01 `Connected` 확인, commerce-foundry dev) |
@@ -233,7 +233,7 @@ deploy agent 컨테이너 안의 `$HOME` 은 `/home/jenkins` 입니다. 파이�
 compose 의 **바인드 마운트**(혼디가개 batch 의 `BATCH_DATA_DIR` 등)는 `/var/run/docker.sock` 을 통해 호스트 데몬이
 해석하므로 Vault 에는 **호스트 경로**를 적어야 합니다.
 
-> **아키텍처 주의** — 빌더가 도는 ollama-01 은 x86_64(Ryzen 7 8845HS)이고, 배포 대상 main-server / backend-1 / storage 는 모두 aarch64 입니다(prod 용 미니PC `backend-server` 는 빌더와 같은 x86_64 입니다). 백엔드는 JAR 이라 무관하지만, 프론트는 빌더에서 만든 `.next/standalone` 을 arm64 호스트에서 실행합니다. 현재 프론트 의존성에는 네이티브 모듈이 없어 문제가 없고, 파이프라인이 번들에 `*.node` 바이너리가 섞이면 빌드를 UNSTABLE 로 표시해 알려줍니다. 그 경고가 뜨면 `builder-frontend` 라벨을 arm64 노드로 옮겨야 합니다.
+> **아키텍처 주의** — 빌더가 도는 ollama-01 은 x86_64(Ryzen 7 8845HS)이고, 배포 대상 main-server / backend-1 / storage 는 모두 aarch64 입니다(prod 용 미니PC `backend-server` 는 빌더와 같은 x86_64 입니다). 백엔드는 JAR 이라 무관하지만, 프론트는 빌더에서 만든 `.next/standalone` 을 arm64 호스트에서 실행합니다. 네이티브 모듈(commerce-foundry 의 sharp)은 빌더가 배포 호스트 아키텍처용 바이너리를 함께 설치하고(`pnpm install --cpu=x64 --cpu=arm64`), 배포 단계가 "배포 호스트용 sharp 바이너리가 묶음에 있는가"를 검사합니다(앱 레포 #618). 그래서 arm64 전용 빌더는 두지 않습니다(2026-12-06 `backend-1-builder` 내림, #58).
 
 ### IaC 로 관리되는 범위
 
