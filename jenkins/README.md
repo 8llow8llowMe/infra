@@ -7,7 +7,7 @@
 - `jenkins-deploy-agent`: Docker Compose 배포 전용 agent
 
 controller는 Jenkins UI에서 executor 수를 `0`으로 설정하고, 실제 작업은 label이 맞는 agent에서만 실행하는 것을 권장합니다.
-`ollama-01`의 builder executor는 `2`로 설정합니다(2026-12-06, #77 — 4개일 때 3Gi 상한에서 동시 Gradle 빌드가 OOM 으로 죽어 2개 · 6Gi 로 조정). Ollama와 빌드가 겹칠 때의 자원 상한 및 적용 순서는 [ollama-01 안정화 가이드](../ollama/HOST-STABILITY.md)를 참고합니다.
+`ollama-01`의 builder executor는 `2`로 설정합니다(2026-12-06, #77 — 4개일 때 3Gi 상한에서 동시 Gradle 빌드가 OOM 으로 죽어 2개 · 9Gi 로 조정. product-service CI 빌드 1건이 데몬 2g + 테스트 fork 2개로 ~6GB 를 쓴다). Ollama와 빌드가 겹칠 때의 자원 상한 및 적용 순서는 [ollama-01 안정화 가이드](../ollama/HOST-STABILITY.md)를 참고합니다.
 
 ## 권장 구성
 
