@@ -243,7 +243,7 @@ docker compose --env-file .env -f docker-compose-kafka.yml down
 Compose 문법 확인:
 
 ```bash
-docker compose --env-file .env -f docker-compose-kafka.yml config
+docker compose --env-file .env -f docker-compose-kafka.yml config -q
 ```
 
 ## 접속 주소
@@ -303,22 +303,19 @@ docker exec -it kafka-1 /opt/kafka/bin/kafka-topics.sh \
 
 ## BossPickSeoul 백엔드 연동 예시
 
-bootstrap servers 값은 **백엔드와 Kafka 가 같은 호스트인지**에 따라 달라집니다.
+인증 전환 뒤 애플리케이션은 배치 위치와 관계없이 사설 SASL_SSL 주소 세 개를 사용합니다. 아래 예시는 서버 인증서 SAN과
+`KAFKA_EXTERNAL_HOST`에 `192.168.0.10`을 설정한 경우입니다.
 
 ```env
-# Kafka 와 같은 호스트에서 도는 컨테이너 (컨테이너명 DNS)
-SPRING_KAFKA_BOOTSTRAP_SERVERS=kafka-internal-1:9092,kafka-internal-2:9092,kafka-internal-3:9092
-
-# 다른 호스트의 백엔드 (예: main-server 의 dev 백엔드 -> ollama-01 의 Kafka)
 SPRING_KAFKA_BOOTSTRAP_SERVERS=192.168.0.10:19092,192.168.0.10:29092,192.168.0.10:39092
-
+SPRING_KAFKA_PROPERTIES_SECURITY_PROTOCOL=SASL_SSL
+SPRING_KAFKA_PROPERTIES_SASL_MECHANISM=SCRAM-SHA-512
 APP_ANALYSIS_EVENTS_TOPIC=bosspick.analysis-events
 APP_ANALYSIS_RANKING_TOPIC=bosspick.analysis-ranking
 ```
 
-현재 토폴로지(dev 백엔드 = main-server)에서는 Kafka 를 ollama-01 에 올리는 경우
-dev 백엔드의 Vault 시크릿에 외부 주소 3개를 넣어야 합니다.
-이때 `.env` 의 `KAFKA_EXTERNAL_HOST=192.168.0.10` 설정이 선행되어야 합니다.
+기존 컨슈머 그룹 ID를 유지하고, 프로젝트별 SCRAM 자격증명과 서버 CA를 해당 애플리케이션의 Vault 설정으로 전달합니다.
+`kafka-internal-*:9092`는 브로커·Kafka UI·exporter 관리망에서 사용합니다.
 
 추천 이벤트 흐름은 아래처럼 가져가면 됩니다.
 
@@ -380,8 +377,8 @@ docker compose --env-file .env -f docker-compose-kafka.yml up -d
 
 점검 포인트:
 
-- 내부 서비스 -> `kafka-internal-1:9092,kafka-internal-2:9092,kafka-internal-3:9092` 사용
-- 외부 툴 -> `${KAFKA_EXTERNAL_HOST}:19092/29092/39092` 사용
+- 관리망의 브로커·Kafka UI·exporter -> `kafka-internal-1:9092,kafka-internal-2:9092,kafka-internal-3:9092` 사용
+- 애플리케이션·관리망 밖 도구 -> 인증과 함께 `${KAFKA_EXTERNAL_HOST}:19092/29092/39092` 사용
 - `.env` 의 host/port 와 실제 방화벽/NAT 설정 일치 여부 확인
 
 ### 4. 브로커 2대 이상이 동시에 죽음
@@ -440,16 +437,31 @@ Commerce Foundry의 dev와 prod는 ollama-01 클러스터를 공유합니다. �
 
 1. 기존 외부 리스너 사용처를 확인하고 Kafka 인증 방식과 권한을 각 사용처에 배포할 준비를 합니다. 새 설정은 `192.168.0.10`의 기존 외부 Kafka 포트 세 개를 `SASL_SSL`로 전환합니다. 이전 PLAINTEXT 클라이언트는 전환 이후 연결할 수 없으므로 유지보수 시간과 관련 서비스 헬스체크를 정합니다.
 2. 브로커 접속 주소가 SAN에 포함된 서버 인증서와 PKCS#8 개인키를 발급받아 전체 체인을 포함한 `broker.p12`로 만듭니다. 별도 디렉터리에 `broker.p12`, 그 암호가 든 `broker-password`, 이 레포의 `scram-jaas.conf`를 배치합니다. 브로커 컨테이너 UID/GID 1000이 읽을 수 있도록 소유권을 맞추고 임의 사용자나 컨테이너의 읽기 권한을 제거합니다. 서버 키와 CA 개인키는 애플리케이션 호스트에 전달하지 않습니다.
-3. Kafka `.env`에 `KAFKA_SECURITY_DIR`과 사설 리스너 바인드 IP인 `KAFKA_SECURE_BIND_IP`를 추가합니다. `KAFKA_EXTERNAL_HOST`가 인증서 SAN과 일치해야 합니다. 사설 관리자 네트워크에는 Kafka 브로커, Kafka UI, exporter만 둡니다. 관리 리스너는 Docker의 `isolated` 내부 네트워크 IP에만 바인딩합니다. 이 네트워크 및 Kafka UI·exporter 컨테이너는 신뢰된 관리 경계입니다. Docker 방화벽이 활성화되어야 하고 Kafka UI 로그인 자격증명은 클러스터 관리자만 사용합니다. 관리망에서 다른 서비스에 익명 접근 권한을 주지 않습니다. 익명 관리 계정은 이 네트워크의 내부 리스너와 컨트롤러에 사용됩니다. 외부에는 인증 리스너 포트만 게시합니다. 관리 브리지 기본 서브넷은 `172.31.249.0/24`입니다. 겹치면 세 옥텟을 `KAFKA_PRIVATE_IP_PREFIX`에 지정합니다. Docker Engine 28 이상에서 내부 isolated gateway와 Docker 방화벽을 사용합니다.
+3. Kafka `.env`에 `KAFKA_SECURITY_DIR`과 사설 리스너 바인드 IP인 `KAFKA_SECURE_BIND_IP`를 추가합니다. `KAFKA_EXTERNAL_HOST`가 인증서 SAN과 일치해야 합니다. 사설 관리자 네트워크에는 Kafka 브로커, Kafka UI, exporter만 둡니다. 관리 리스너는 Docker의 `isolated` 내부 네트워크 IP에만 바인딩합니다. 이 네트워크 및 Kafka UI·exporter 컨테이너는 신뢰된 관리 경계입니다. Docker 방화벽이 활성화되어야 하고 Kafka UI 로그인 자격증명은 클러스터 관리자만 사용합니다. 관리망에서 다른 서비스에 익명 접근 권한을 주지 않습니다. 익명 관리 계정은 이 네트워크의 내부 리스너와 컨트롤러에 사용됩니다. 브로커에서 게시하는 포트는 인증 리스너 세 개입니다. 별도 Kafka UI와 exporter 호스트 포트는 방화벽으로 관리자와 모니터링 네트워크에 제한합니다. 관리 브리지 기본 서브넷은 `172.31.249.0/24`입니다. 겹치면 세 옥텟을 `KAFKA_PRIVATE_IP_PREFIX`에 지정합니다. Docker Engine 28 이상에서 내부 isolated gateway와 Docker 방화벽을 사용합니다.
 4. BossPickSeoul 등 기존 클라이언트는 프로젝트별 SCRAM 사용자에 해당 토픽·그룹 ACL을 부여하고, 기존 그룹 ID를 유지한 채 SASL_SSL 설정 및 인증 후 발행·소비를 검증합니다. 기존 Kafka 프로젝트명, 클러스터 ID, 세 데이터 경로와 권한을 기록하고 복구 가능한 백업을 확보합니다. 다른 프로젝트의 프로듀서와 컨슈머는 각자 인증 계정과 필요한 토픽·그룹 권한을 별도로 마련합니다.
 
 ### 적용과 검증
 
+기존 클러스터 전환에서는 브로커 3대가 healthy인 상태에서 ollama-01의 로컬 Docker에 접속해 사전 점검합니다.
+운영 환경 파일의 권한을 유지한 별도 후보 파일에 인증 설정을 준비하고, 실행 중인 Compose 프로젝트 이름과 함께 넘깁니다.
+아래 명령은 Compose 설정과 컨테이너 메타데이터를 읽고, 세 브로커의 데이터 경로와 `meta.properties`의
+클러스터·노드 ID를 대조합니다. Compose의 데이터 bind는 경로가 없으면 시작에 실패합니다. Compose와 Docker의 원문 환경값은 출력하지 않습니다.
+오류 시 원인을 수정한 뒤 재실행합니다.
+
 ```sh
-docker compose -f docker-compose-kafka.yml config -q
-docker compose -f docker-compose-kafka.yml up -d
-sh provision-commerce-foundry-access.sh kafka-1 /secure/dev.pass /secure/prod.pass
-sh apply-commerce-foundry-topics.sh kafka-1 dev /secure/dev-topics.txt
+PROJECT_NAME=$(docker inspect -f '{{ index .Config.Labels "com.docker.compose.project" }}' kafka-1)
+ENV_FILE=/secure/kafka-candidate.env
+COMPOSE_FILE=./docker-compose-kafka.yml
+python3 ./verify-existing-cluster.py --project-name "$PROJECT_NAME" --env-file "$ENV_FILE" --compose-file "$COMPOSE_FILE"
+```
+
+사전 점검 통과 후 인증서와 클라이언트 재배포 준비까지 확인하고, 유지보수 시간에 동일한 Compose 프로젝트와 환경 파일을 사용합니다.
+
+```sh
+python3 ./verify-existing-cluster.py --project-name "$PROJECT_NAME" --env-file "$ENV_FILE" --compose-file "$COMPOSE_FILE" &&
+  docker compose --project-name "$PROJECT_NAME" --env-file "$ENV_FILE" -f "$COMPOSE_FILE" up -d --wait --wait-timeout 180 &&
+  sh provision-commerce-foundry-access.sh kafka-1 /secure/dev.pass /secure/prod.pass &&
+  sh apply-commerce-foundry-topics.sh kafka-1 dev /secure/dev-topics.txt
 # 운영 배포 전 prod 목록도 같은 방식으로 적용합니다.
 ```
 
@@ -467,6 +479,6 @@ Vault KV v2의 `kv/commerce-foundry/backend/dev/env` 및 `kv/commerce-foundry/ba
 | `KAFKA_SASL_PASSWORD` | 해당 환경의 비밀번호 파일에 있는 값 |
 | `KAFKA_SSL_CA_BASE64` | 브로커 서버 CA의 PEM 체인을 한 줄로 인코딩한 Base64 |
 
-배포할 이벤트 토픽과 DLT는 Commerce Foundry의 `backend/docker/kafka/topics.txt`를 기준으로, 애플리케이션 배포 전에 환경별로 생성합니다. Commerce Foundry 백엔드 디렉터리에서 `sh docker/kafka/create-topics.sh dev > dev-topics.txt`로 목록을 만들고, 검토한 파일을 관리 호스트에 전달합니다. prod도 환경명만 바꿔 같은 방식으로 진행합니다. 올바른 계정의 토픽 조회·발행·소비와 반대 환경 토픽·그룹 차단을 검증합니다. Kafka UI·exporter와 기존 서비스 헬스도 확인합니다.
+배포할 이벤트 토픽과 DLT는 Commerce Foundry의 `backend/docker/kafka/topics.txt`를 기준으로, 애플리케이션 배포 전에 환경별로 생성합니다. Commerce Foundry 백엔드 디렉터리에서 `sh docker/kafka/create-topics.sh dev > dev-topics.txt`로 목록을 만들고, 검토한 파일을 관리 호스트에 전달합니다. prod도 환경명만 바꿔 같은 방식으로 진행합니다. 올바른 계정의 토픽 조회·발행·소비, 반대 환경 토픽·그룹 차단, 외부 리스너의 인증 없는 접속 거부를 검증합니다. Kafka UI·exporter와 기존 서비스 헬스, UI와 exporter 호스트 포트의 접근 제한도 확인합니다.
 
 전환에 문제가 생기면 외부 클라이언트를 중지하고 인증 설정이나 애플리케이션 배포를 이전 보안 버전으로 되돌립니다. 안전한 외부 리스너가 준비되지 않으면 Kafka 클라이언트 포트를 사설 방화벽에서 닫고 내부 관리자 리스너만 사용해 복구합니다. 같은 볼륨에 운영 이벤트가 쌓인 뒤에는 이전 PLAINTEXT Compose를 외부에 게시하지 않습니다.

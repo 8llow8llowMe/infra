@@ -98,7 +98,11 @@ services:
     volumes:
       # 공식 이미지는 UID/GID 1000(appuser)으로 실행되므로 호스트 디렉터리 소유자를 맞춰야 한다.
       # install-kafka.sh 가 디렉터리 생성 시 chown 을 시도한다.
-      - ${KAFKA_1_DATA_DIR}:/var/lib/kafka/data
+      - type: bind
+        source: ${KAFKA_1_DATA_DIR}
+        target: /var/lib/kafka/data
+        bind:
+          create_host_path: false
       - *kafka_security_files
     healthcheck:
       <<: *kafka_healthcheck
@@ -124,7 +128,11 @@ services:
     deploy:
       <<: *kafka_deploy
     volumes:
-      - ${KAFKA_2_DATA_DIR}:/var/lib/kafka/data
+      - type: bind
+        source: ${KAFKA_2_DATA_DIR}
+        target: /var/lib/kafka/data
+        bind:
+          create_host_path: false
       - *kafka_security_files
     healthcheck:
       <<: *kafka_healthcheck
@@ -150,7 +158,11 @@ services:
     deploy:
       <<: *kafka_deploy
     volumes:
-      - ${KAFKA_3_DATA_DIR}:/var/lib/kafka/data
+      - type: bind
+        source: ${KAFKA_3_DATA_DIR}
+        target: /var/lib/kafka/data
+        bind:
+          create_host_path: false
       - *kafka_security_files
     healthcheck:
       <<: *kafka_healthcheck
