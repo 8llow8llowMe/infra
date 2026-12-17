@@ -1,0 +1,465 @@
+{
+  "uid": "commerce-foundry-nginx",
+  "title": "Commerce Foundry (mokoyuri) · Nginx 접근 로그",
+  "description": "mokoyuri.shop 인그레스의 요청량·오류·지연시간입니다. 호스트별 접근 로그로 계산합니다.",
+  "tags": [
+    "commerce-foundry",
+    "backend"
+  ],
+  "schemaVersion": 39,
+  "editable": false,
+  "refresh": "1m",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "links": [
+    {
+      "title": "Commerce Foundry 화면",
+      "type": "dashboards",
+      "tags": [
+        "commerce-foundry"
+      ],
+      "asDropdown": true,
+      "includeVars": true,
+      "keepTime": true
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "domain",
+        "label": "도메인",
+        "type": "query",
+        "datasource": {
+          "type": "loki",
+          "uid": "loki"
+        },
+        "query": {
+          "label": "server_name",
+          "stream": "{job=\"nginx\",server_name=~`([A-Za-z0-9-]+\\.)*mokoyuri\\.shop`}",
+          "type": 1,
+          "refId": "VariableQuery"
+        },
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".+",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "도메인별 초당 요청",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "sum by (server_name) (rate({job=\"nginx\",server_name=~`([A-Za-z0-9-]+\\.)*mokoyuri\\.shop`,server_name=~\"${domain:regex}\"} [$__auto]))",
+          "legendFormat": "{{server_name}}",
+          "queryType": "range"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "decimals": 2,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 2,
+      "title": "HTTP 4xx / 5xx 비율",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "100 * ((sum(rate({job=\"nginx\",server_name=~`([A-Za-z0-9-]+\\.)*mokoyuri\\.shop`,server_name=~\"${domain:regex}\"} | json observed_status=\"status\", request_seconds=\"request_time\", upstream_seconds=\"upstream_response_time\" | __error__=\"\" | observed_status >= 400 | observed_status < 500 | __error__=\"\" [$__auto])) or (0 * sum(rate({job=\"nginx\",server_name=~`([A-Za-z0-9-]+\\.)*mokoyuri\\.shop`,server_name=~\"${domain:regex}\"} [$__auto])))) / sum(rate({job=\"nginx\",server_name=~`([A-Za-z0-9-]+\\.)*mokoyuri\\.shop`,server_name=~\"${domain:regex}\"} [$__auto])))",
+          "legendFormat": "4xx",
+          "queryType": "range"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "100 * ((sum(rate({job=\"nginx\",server_name=~`([A-Za-z0-9-]+\\.)*mokoyuri\\.shop`,server_name=~\"${domain:regex}\"} | json observed_status=\"status\", request_seconds=\"request_time\", upstream_seconds=\"upstream_response_time\" | __error__=\"\" | observed_status >= 500 | __error__=\"\" [$__auto])) or (0 * sum(rate({job=\"nginx\",server_name=~`([A-Za-z0-9-]+\\.)*mokoyuri\\.shop`,server_name=~\"${domain:regex}\"} [$__auto])))) / sum(rate({job=\"nginx\",server_name=~`([A-Za-z0-9-]+\\.)*mokoyuri\\.shop`,server_name=~\"${domain:regex}\"} [$__auto])))",
+          "legendFormat": "5xx",
+          "queryType": "range"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 2,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 3,
+      "title": "도메인별 p50 / p95 / p99",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "quantile_over_time(0.5, {job=\"nginx\",server_name=~`([A-Za-z0-9-]+\\.)*mokoyuri\\.shop`,server_name=~\"${domain:regex}\"} | json observed_status=\"status\", request_seconds=\"request_time\", upstream_seconds=\"upstream_response_time\" | __error__=\"\" | unwrap request_seconds | __error__=\"\" [$__auto]) by (server_name)",
+          "legendFormat": "{{server_name}} · p50",
+          "queryType": "range"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "quantile_over_time(0.95, {job=\"nginx\",server_name=~`([A-Za-z0-9-]+\\.)*mokoyuri\\.shop`,server_name=~\"${domain:regex}\"} | json observed_status=\"status\", request_seconds=\"request_time\", upstream_seconds=\"upstream_response_time\" | __error__=\"\" | unwrap request_seconds | __error__=\"\" [$__auto]) by (server_name)",
+          "legendFormat": "{{server_name}} · p95",
+          "queryType": "range"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "quantile_over_time(0.99, {job=\"nginx\",server_name=~`([A-Za-z0-9-]+\\.)*mokoyuri\\.shop`,server_name=~\"${domain:regex}\"} | json observed_status=\"status\", request_seconds=\"request_time\", upstream_seconds=\"upstream_response_time\" | __error__=\"\" | unwrap request_seconds | __error__=\"\" [$__auto]) by (server_name)",
+          "legendFormat": "{{server_name}} · p99",
+          "queryType": "range"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 2,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 4,
+      "title": "업스트림 p95",
+      "description": "단일 업스트림 응답 시간이 기록된 요청을 집계합니다.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "quantile_over_time(0.95, {job=\"nginx\",server_name=~`([A-Za-z0-9-]+\\.)*mokoyuri\\.shop`,server_name=~\"${domain:regex}\"} | json observed_status=\"status\", request_seconds=\"request_time\", upstream_seconds=\"upstream_response_time\" | __error__=\"\" | upstream_seconds=~`[0-9]+(\\.[0-9]+)?` | unwrap upstream_seconds | __error__=\"\" [$__auto]) by (server_name)",
+          "legendFormat": "{{server_name}}",
+          "queryType": "range"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 2,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "title": "상태 코드별 요청률",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "sum by (observed_status) (rate({job=\"nginx\",server_name=~`([A-Za-z0-9-]+\\.)*mokoyuri\\.shop`,server_name=~\"${domain:regex}\"} | json observed_status=\"status\", request_seconds=\"request_time\", upstream_seconds=\"upstream_response_time\" | __error__=\"\" [$__auto]))",
+          "legendFormat": "HTTP {{observed_status}}",
+          "queryType": "range"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "decimals": 2,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "title": "도메인별 HTTP 5xx 요청률",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "sum by (server_name) (rate({job=\"nginx\",server_name=~`([A-Za-z0-9-]+\\.)*mokoyuri\\.shop`,server_name=~\"${domain:regex}\"} | json observed_status=\"status\", request_seconds=\"request_time\", upstream_seconds=\"upstream_response_time\" | __error__=\"\" | observed_status >= 500 | __error__=\"\" [$__auto])) or (0 * sum by (server_name) (rate({job=\"nginx\",server_name=~`([A-Za-z0-9-]+\\.)*mokoyuri\\.shop`,server_name=~\"${domain:regex}\"} [$__auto])))",
+          "legendFormat": "{{server_name}}",
+          "queryType": "range"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "decimals": 2,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "title": "Nginx 접근 로그",
+      "description": "도메인·메서드·상태·처리 시간만 표시합니다.",
+      "type": "logs",
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 24,
+        "h": 12
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "{job=\"nginx\",server_name=~`([A-Za-z0-9-]+\\.)*mokoyuri\\.shop`,server_name=~\"${domain:regex}\"} | json request_method=\"method\", observed_status=\"status\", request_seconds=\"request_time\" | __error__=\"\" | line_format \"{{.server_name}} {{.request_method}} HTTP {{.observed_status}} {{.request_seconds}}s\"",
+          "queryType": "range",
+          "maxLines": 200
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showTime": true,
+        "showLabels": false,
+        "showCommonLabels": false,
+        "wrapLogMessage": true,
+        "enableLogDetails": true,
+        "sortOrder": "Descending",
+        "dedupStrategy": "none"
+      }
+    }
+  ]
+}

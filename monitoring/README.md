@@ -403,7 +403,16 @@ service-discovery는 Eureka 유지보수 로그를 주기적으로 출력하므�
 
 ## Commerce Foundry 백엔드 메트릭
 
-Commerce Foundry 개발 백엔드는 [별도 OTLP 수집기](commerce-metrics/README.md)를 통해 메트릭을 보냅니다. deploy의 기존 Prometheus와 Grafana가 수집하고, Grafana에서 `CommerceFoundry` 폴더를 조회합니다.
+Commerce Foundry 개발 백엔드는 [별도 OTLP 수집기](commerce-metrics/README.md)를 통해 메트릭을 보냅니다. deploy의 기존 Prometheus와 Grafana가 수집하고, Grafana의 `CommerceFoundry` 폴더에서 **Commerce Foundry (mokoyuri)** 개요와 상세 화면을 조회합니다.
+
+| 화면 | 데이터와 구분 기준 |
+| --- | --- |
+| 백엔드 개요 · HTTP 성능 | Prometheus의 `commerce-foundry-metrics` job. 환경과 `service_name`으로 구분하며 HTTP는 URI별 요청·상태·지연시간을 확인합니다. |
+| JVM / 런타임 · Executor / 스레드풀 | 같은 Prometheus job의 Micrometer JVM·프로세스·Executor 메트릭. Executor 화면은 등록된 풀만 표시합니다. |
+| 백엔드 로그 | Loki의 개발 백엔드 컨테이너 라벨과 `cloud`·`service` 그룹. 메트릭의 환경별 활성화와 별개로 수집합니다. |
+| Nginx 접근 로그 | Loki의 `nginx` job과 mokoyuri.shop 도메인. 요청률, 오류 비율, 응답 시간과 요약 로그를 확인합니다. |
+
+이 폴더는 OTLP와 실제 Loki 라벨에 맞춘 JSON 원본을 사용합니다. 다른 프로젝트의 Spring Docker 템플릿 렌더링과 독립적으로 관리합니다.
 
 ## 운영 기준
 
