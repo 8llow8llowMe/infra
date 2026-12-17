@@ -1,0 +1,6 @@
+# 수집기의 사설 수신·인증과 측정값을 확인한 뒤 .yml로 복사합니다.
+- targets:
+    - commerce-metrics-dev:9464
+  labels:
+    project: commerce-foundry
+    env: dev

@@ -387,6 +387,10 @@ service-discovery는 Eureka 유지보수 로그를 주기적으로 출력하므�
 
 로그 대시보드의 서비스 선택 목록은 Loki가 아니라 Prometheus `up` 라벨에서 가져옵니다. 따라서 최근 로그가 없는 서비스도 선택할 수 있고, 상단 상태 패널에서 실행 상태와 로그 유입 여부를 구분할 수 있습니다.
 
+## Commerce Foundry 백엔드 메트릭
+
+Commerce Foundry 개발 백엔드는 [별도 OTLP 수집기](commerce-metrics/README.md)를 통해 메트릭을 보냅니다. deploy의 기존 Prometheus와 Grafana가 수집하고, Grafana에서 `CommerceFoundry` 폴더를 조회합니다.
+
 ## 운영 기준
 
 - 모든 서버의 host metric을 보려면 모든 서버에 node_exporter를 둡니다.

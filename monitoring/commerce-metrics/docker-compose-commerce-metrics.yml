@@ -1,0 +1,31 @@
+services:
+  commerce-metrics-dev:
+    image: otel/opentelemetry-collector-contrib:0.145.0
+    command: ["--config=/etc/otelcol/config.yml"]
+    environment:
+      GOMEMLIMIT: 110MiB
+    ports:
+      - "${COMMERCE_OTLP_BIND:?set a private bind address}:${COMMERCE_OTLP_PORT:-4318}:4318"
+    volumes:
+      - ./collector.yml:/etc/otelcol/config.yml:ro
+      - ./secrets:/run/commerce-metrics:ro
+    networks:
+      monitoring:
+        aliases:
+          - commerce-metrics-dev
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 160m
+    cpus: 0.5
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "3"
+
+networks:
+  monitoring:
+    external: true
+    name: ${MONITORING_DOCKER_NETWORK:-8llow8llowme-net}
