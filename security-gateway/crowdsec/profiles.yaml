@@ -1,0 +1,6 @@
+# Save alerts for inspection. Operator-created decisions can still be tested.
+name: lab-observe
+filters:
+  - "true"
+decisions: []
+on_success: break

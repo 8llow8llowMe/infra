@@ -1,0 +1,30 @@
+# Only use with docker-compose-security-gateway.yml in the isolated lab.
+services:
+  gateway:
+    ports:
+      - "127.0.0.1:8444:8444"
+    volumes:
+      - ./openresty/multipart-test.conf:/etc/nginx/gateway-part.conf:ro
+  fixture-minio:
+    image: "${GATEWAY_FIXTURE_MINIO_IMAGE:?set an exact local MinIO image reference}"
+    pull_policy: never
+    command: [server, /data]
+    environment:
+      MINIO_ROOT_USER_FILE: /run/fixture/user
+      MINIO_ROOT_PASSWORD_FILE: /run/fixture/password
+      MINIO_BROWSER: "off"
+    ports:
+      - "127.0.0.1:19090:9000"
+    volumes:
+      - fixture-data:/data
+      - ./.runtime/minio:/run/fixture:ro
+    security_opt: [no-new-privileges:true]
+    mem_limit: 384m
+    cpus: 0.75
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "2"
+volumes:
+  fixture-data:
