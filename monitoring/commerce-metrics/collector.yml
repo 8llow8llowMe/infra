@@ -1,0 +1,51 @@
+extensions:
+  bearertokenauth:
+    filename: /run/commerce-metrics/token
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+        tls:
+          cert_file: /run/commerce-metrics/tls.crt
+          key_file: /run/commerce-metrics/tls.key
+          min_version: "1.2"
+        auth:
+          authenticator: bearertokenauth
+
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 110
+    spike_limit_mib: 20
+  filter/commerce:
+    error_mode: ignore
+    metrics:
+      metric:
+        - 'resource.attributes["service.name"] == nil or not IsMatch(resource.attributes["service.name"], "^(api-gateway|service-discovery|auth-service|product-service|order-service|payment-service|delivery-service|operations-service|support-service)$")'
+  transform/commerce:
+    error_mode: propagate
+    metric_statements:
+      - 'set(datapoint.attributes["service_name"], resource.attributes["service.name"])'
+      - 'set(datapoint.attributes["deployment_environment_name"], "dev")'
+  batch:
+    timeout: 2s
+    send_batch_size: 512
+    send_batch_max_size: 1024
+
+exporters:
+  prometheus:
+    endpoint: 0.0.0.0:9464
+    metric_expiration: 2m
+    send_timestamps: true
+    without_scope_info: true
+    translation_strategy: UnderscoreEscapingWithSuffixes
+
+service:
+  extensions: [bearertokenauth]
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [memory_limiter, filter/commerce, transform/commerce, batch]
+      exporters: [prometheus]

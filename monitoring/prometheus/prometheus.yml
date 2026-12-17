@@ -43,6 +43,12 @@ scrape_configs:
       - files:
           - /etc/prometheus/targets/hondigagae-service-*.yml
 
+  - job_name: commerce-foundry-metrics
+    track_timestamps_staleness: true
+    file_sd_configs:
+      - files:
+          - /etc/prometheus/targets/commerce-metrics-*.yml
+
   - job_name: kafka
     file_sd_configs:
       - files:
