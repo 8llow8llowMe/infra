@@ -1,0 +1,645 @@
+{
+  "uid": "__OTLP_PROJECT__-http-performance",
+  "title": "__OTLP_TITLE__ · HTTP 성능",
+  "description": "서비스·URI별 요청률, 응답 상태, 지연시간과 호출량을 확인합니다. 분위수는 서비스별 히스토그램에서 계산합니다.",
+  "tags": [
+    "__OTLP_PROJECT__",
+    "backend"
+  ],
+  "schemaVersion": 39,
+  "editable": false,
+  "refresh": "30s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "links": [
+    {
+      "title": "지표 읽는 법",
+      "type": "link",
+      "url": "/d/__OTLP_PROJECT__-metrics-guide",
+      "keepTime": true
+    },
+    {
+      "title": "__OTLP_NAVIGATION_TITLE__",
+      "type": "dashboards",
+      "tags": [
+        "__OTLP_PROJECT__"
+      ],
+      "asDropdown": true,
+      "includeVars": true,
+      "keepTime": true
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "environment",
+        "label": "환경",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": "label_values(up{job=\"__OTLP_PROMETHEUS_JOB__\"}, env)",
+        "refresh": 1,
+        "multi": false,
+        "includeAll": false,
+        "current": {
+          "text": "__OTLP_DEFAULT_ENVIRONMENT__",
+          "value": "__OTLP_DEFAULT_ENVIRONMENT__"
+        }
+      },
+      {
+        "name": "service",
+        "label": "서비스",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": "label_values(jvm_info{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"${environment:regex}\"}, service_name)",
+        "refresh": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".+",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "route",
+        "label": "URI",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": "label_values(http_server_requests_seconds_count{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\"}, uri)",
+        "refresh": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".+",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "전체 요청률",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "interval": "30s",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum(rate(http_server_requests_seconds_count{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",uri=~\"${route:regex}\"}[$__rate_interval]))",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "auto"
+      },
+      "description": "선택한 서비스와 URI의 초당 요청 합계입니다. 오류율과 지연시간을 해석할 때 요청 수가 충분한지 먼저 봅니다."
+    },
+    {
+      "id": 2,
+      "title": "HTTP 5xx 요청률",
+      "type": "stat",
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "interval": "30s",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum(rate(http_server_requests_seconds_count{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",uri=~\"${route:regex}\",status=~\"5..\"}[$__rate_interval])) or (0 * sum(rate(http_server_requests_seconds_count{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",uri=~\"${route:regex}\"}[$__rate_interval])))",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "auto"
+      },
+      "description": "초당 5xx 응답 수입니다. 지속적으로 늘면 서비스별 오류율과 백엔드 로그를 확인합니다."
+    },
+    {
+      "id": 3,
+      "title": "전체 p95 응답 시간",
+      "type": "stat",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "interval": "30s",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",uri=~\"${route:regex}\"}[$__rate_interval])))",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "auto"
+      },
+      "description": "선택한 요청 전체의 p95 응답 시간입니다. 서비스별 p95의 평균이 아니며 요청이 적으면 표본 수를 확인합니다."
+    },
+    {
+      "id": 4,
+      "title": "선택 범위의 요청 수",
+      "type": "stat",
+      "gridPos": {
+        "x": 18,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "interval": "30s",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum(increase(http_server_requests_seconds_count{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",uri=~\"${route:regex}\"}[$__range]))",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "auto"
+      },
+      "description": "선택한 기간의 누적 요청 증가량입니다. 요청률이나 오류율 변화가 작은 표본 때문인지 확인할 때 사용합니다."
+    },
+    {
+      "id": 5,
+      "title": "서비스별 초당 요청",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "interval": "30s",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum by (service_name) (rate(http_server_requests_seconds_count{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",uri=~\"${route:regex}\"}[$__rate_interval]))",
+          "legendFormat": "{{service_name}}",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "decimals": 2,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "서비스별 초당 요청입니다. 감소가 발생한 경우 Nginx 유입량, 배포, 트래픽 이동을 같이 확인합니다."
+    },
+    {
+      "id": 6,
+      "title": "서비스별 HTTP 4xx / 5xx 비율",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "interval": "30s",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "100 * ((sum by (service_name) (rate(http_server_requests_seconds_count{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",uri=~\"${route:regex}\",status=~\"4..\"}[$__rate_interval])) or (0 * sum by (service_name) (rate(http_server_requests_seconds_count{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",uri=~\"${route:regex}\"}[$__rate_interval])))) / clamp_min(sum by (service_name) (rate(http_server_requests_seconds_count{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",uri=~\"${route:regex}\"}[$__rate_interval])), 1e-9))",
+          "legendFormat": "{{service_name}} · 4xx",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "100 * ((sum by (service_name) (rate(http_server_requests_seconds_count{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",uri=~\"${route:regex}\",status=~\"5..\"}[$__rate_interval])) or (0 * sum by (service_name) (rate(http_server_requests_seconds_count{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",uri=~\"${route:regex}\"}[$__rate_interval])))) / clamp_min(sum by (service_name) (rate(http_server_requests_seconds_count{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",uri=~\"${route:regex}\"}[$__rate_interval])), 1e-9))",
+          "legendFormat": "{{service_name}} · 5xx",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 2,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "각 서비스에서 4xx와 5xx가 차지하는 비율입니다. 4xx는 요청 경로·권한을, 5xx는 서비스 오류와 의존성을 먼저 확인합니다."
+    },
+    {
+      "id": 7,
+      "title": "서비스별 p50 / p95 / p99",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "interval": "30s",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.5, sum by (service_name, le) (rate(http_server_requests_seconds_bucket{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",uri=~\"${route:regex}\"}[$__rate_interval])))",
+          "legendFormat": "{{service_name}} · p50",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.95, sum by (service_name, le) (rate(http_server_requests_seconds_bucket{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",uri=~\"${route:regex}\"}[$__rate_interval])))",
+          "legendFormat": "{{service_name}} · p95",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "histogram_quantile(0.99, sum by (service_name, le) (rate(http_server_requests_seconds_bucket{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",uri=~\"${route:regex}\"}[$__rate_interval])))",
+          "legendFormat": "{{service_name}} · p99",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 2,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "p50은 중앙값, p95·p99는 느린 요청의 변화입니다. p50은 유지되는데 p95만 오르면 느린 경로나 의존성 쪽으로 범위를 좁힙니다."
+    },
+    {
+      "id": 8,
+      "title": "상태 코드별 초당 요청",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "interval": "30s",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum by (service_name, status) (rate(http_server_requests_seconds_count{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",uri=~\"${route:regex}\"}[$__rate_interval]))",
+          "legendFormat": "{{service_name}} · {{status}}",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "decimals": 2,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "서비스와 상태 코드별 초당 응답입니다. 오류 비율이 오른 시점에 실제 어떤 코드가 늘었는지 확인합니다."
+    },
+    {
+      "id": 9,
+      "title": "요청량 상위 경로",
+      "type": "table",
+      "gridPos": {
+        "x": 0,
+        "y": 20,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "interval": "30s",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "topk(10, sum by (service_name, method, uri) (increase(http_server_requests_seconds_count{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",uri=~\"${route:regex}\"}[$__range])))",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "Value",
+            "desc": true
+          }
+        ]
+      },
+      "description": "기간 내 호출 수가 많은 서비스·메서드·URI입니다. 오류율이나 지연시간이 높은 경로의 트래픽 규모를 비교합니다."
+    },
+    {
+      "id": 10,
+      "title": "p95 상위 경로",
+      "type": "table",
+      "gridPos": {
+        "x": 12,
+        "y": 20,
+        "w": 12,
+        "h": 9
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "interval": "30s",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "topk(10, histogram_quantile(0.95, sum by (service_name, method, uri, le) (rate(http_server_requests_seconds_bucket{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",uri=~\"${route:regex}\"}[$__rate_interval]))))",
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 2
+        },
+        "overrides": []
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "Value",
+            "desc": true
+          }
+        ]
+      },
+      "description": "p95가 높은 서비스·메서드·URI입니다. 호출량이 적은 경로의 높은 수치는 추가 표본을 확인한 뒤 해석합니다."
+    }
+  ]
+}

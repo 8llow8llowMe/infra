@@ -1,0 +1,10 @@
+{
+  "project": "commerce-foundry",
+  "folder": "CommerceFoundry",
+  "title": "Commerce Foundry (mokoyuri)",
+  "navigation_title": "Commerce Foundry 화면",
+  "prometheus_job": "commerce-foundry-metrics",
+  "default_environment": "dev",
+  "backend_container_regex": "commerce-(api-gateway|service-discovery|auth-service|delivery-service|operations-service|order-service|payment-service|product-service|support-service)-dev",
+  "nginx_server_name_regex": "([A-Za-z0-9-]+\\.)*mokoyuri\\.shop"
+}

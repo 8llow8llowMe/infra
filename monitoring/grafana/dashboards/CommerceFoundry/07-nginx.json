@@ -1,7 +1,7 @@
 {
   "uid": "commerce-foundry-nginx",
-  "title": "Commerce Foundry (mokoyuri) · Nginx 접근 로그",
-  "description": "mokoyuri.shop 인그레스의 요청량·오류·지연시간입니다. 호스트별 접근 로그로 계산합니다.",
+  "title": "Commerce Foundry (mokoyuri) · Nginx",
+  "description": "선택한 Nginx 도메인의 요청량·오류·지연시간입니다. 호스트별 접근 로그로 계산합니다.",
   "tags": [
     "commerce-foundry",
     "backend"
@@ -14,6 +14,12 @@
     "to": "now"
   },
   "links": [
+    {
+      "title": "지표 읽는 법",
+      "type": "link",
+      "url": "/d/commerce-foundry-metrics-guide",
+      "keepTime": true
+    },
     {
       "title": "Commerce Foundry 화면",
       "type": "dashboards",
@@ -106,7 +112,8 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "description": "호스트별 Nginx 초당 요청입니다. 요청이 적은 시간대에는 오류 비율과 실제 오류 수를 같이 확인합니다."
     },
     {
       "id": 2,
@@ -172,7 +179,8 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "description": "인그레스의 4xx·5xx 비율입니다. 4xx와 5xx를 분리하고 백엔드 응답의 오류율과 시간대를 맞춰 봅니다."
     },
     {
       "id": 3,
@@ -249,12 +257,13 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "description": "클라이언트 요청을 Nginx가 처리하는 데 걸린 시간의 분위수입니다. 백엔드 p95와 차이가 커지면 업스트림 시간을 확인합니다."
     },
     {
       "id": 4,
       "title": "업스트림 p95",
-      "description": "단일 업스트림 응답 시간이 기록된 요청을 집계합니다.",
+      "description": "단일 업스트림 응답 시간이 기록된 요청의 p95입니다. 인그레스 지연과 함께 오르면 백엔드·연결 경로를 조사합니다.",
       "type": "timeseries",
       "gridPos": {
         "x": 12,
@@ -360,7 +369,8 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "description": "상태 코드별 초당 요청입니다. 502·504 증가를 보면 업스트림 연결 오류와 타임아웃을 확인합니다."
     },
     {
       "id": 6,
@@ -415,12 +425,13 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "description": "도메인별 초당 5xx 요청 수입니다. 오류 비율과 함께 비교하면 적은 표본의 과대 해석을 줄일 수 있습니다."
     },
     {
       "id": 7,
       "title": "Nginx 접근 로그",
-      "description": "도메인·메서드·상태·처리 시간만 표시합니다.",
+      "description": "도메인, 메서드, 상태, 처리 시간의 요약입니다. 전체 요청 URL이나 IP를 이 패널에 표시하지 않습니다.",
       "type": "logs",
       "gridPos": {
         "x": 0,

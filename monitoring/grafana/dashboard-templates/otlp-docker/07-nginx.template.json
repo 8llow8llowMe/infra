@@ -1,0 +1,476 @@
+{
+  "uid": "__OTLP_PROJECT__-nginx",
+  "title": "__OTLP_TITLE__ · Nginx",
+  "description": "선택한 Nginx 도메인의 요청량·오류·지연시간입니다. 호스트별 접근 로그로 계산합니다.",
+  "tags": [
+    "__OTLP_PROJECT__",
+    "backend"
+  ],
+  "schemaVersion": 39,
+  "editable": false,
+  "refresh": "1m",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "links": [
+    {
+      "title": "지표 읽는 법",
+      "type": "link",
+      "url": "/d/__OTLP_PROJECT__-metrics-guide",
+      "keepTime": true
+    },
+    {
+      "title": "__OTLP_NAVIGATION_TITLE__",
+      "type": "dashboards",
+      "tags": [
+        "__OTLP_PROJECT__"
+      ],
+      "asDropdown": true,
+      "includeVars": true,
+      "keepTime": true
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "domain",
+        "label": "도메인",
+        "type": "query",
+        "datasource": {
+          "type": "loki",
+          "uid": "loki"
+        },
+        "query": {
+          "label": "server_name",
+          "stream": "{job=\"nginx\",server_name=~`__OTLP_NGINX_SERVER_NAME_REGEX__`}",
+          "type": 1,
+          "refId": "VariableQuery"
+        },
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".+",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "도메인별 초당 요청",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "sum by (server_name) (rate({job=\"nginx\",server_name=~`__OTLP_NGINX_SERVER_NAME_REGEX__`,server_name=~\"${domain:regex}\"} [$__auto]))",
+          "legendFormat": "{{server_name}}",
+          "queryType": "range"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "decimals": 2,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "호스트별 Nginx 초당 요청입니다. 요청이 적은 시간대에는 오류 비율과 실제 오류 수를 같이 확인합니다."
+    },
+    {
+      "id": 2,
+      "title": "HTTP 4xx / 5xx 비율",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "100 * ((sum(rate({job=\"nginx\",server_name=~`__OTLP_NGINX_SERVER_NAME_REGEX__`,server_name=~\"${domain:regex}\"} | json observed_status=\"status\", request_seconds=\"request_time\", upstream_seconds=\"upstream_response_time\" | __error__=\"\" | observed_status >= 400 | observed_status < 500 | __error__=\"\" [$__auto])) or (0 * sum(rate({job=\"nginx\",server_name=~`__OTLP_NGINX_SERVER_NAME_REGEX__`,server_name=~\"${domain:regex}\"} [$__auto])))) / sum(rate({job=\"nginx\",server_name=~`__OTLP_NGINX_SERVER_NAME_REGEX__`,server_name=~\"${domain:regex}\"} [$__auto])))",
+          "legendFormat": "4xx",
+          "queryType": "range"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "100 * ((sum(rate({job=\"nginx\",server_name=~`__OTLP_NGINX_SERVER_NAME_REGEX__`,server_name=~\"${domain:regex}\"} | json observed_status=\"status\", request_seconds=\"request_time\", upstream_seconds=\"upstream_response_time\" | __error__=\"\" | observed_status >= 500 | __error__=\"\" [$__auto])) or (0 * sum(rate({job=\"nginx\",server_name=~`__OTLP_NGINX_SERVER_NAME_REGEX__`,server_name=~\"${domain:regex}\"} [$__auto])))) / sum(rate({job=\"nginx\",server_name=~`__OTLP_NGINX_SERVER_NAME_REGEX__`,server_name=~\"${domain:regex}\"} [$__auto])))",
+          "legendFormat": "5xx",
+          "queryType": "range"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 2,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "인그레스의 4xx·5xx 비율입니다. 4xx와 5xx를 분리하고 백엔드 응답의 오류율과 시간대를 맞춰 봅니다."
+    },
+    {
+      "id": 3,
+      "title": "도메인별 p50 / p95 / p99",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "quantile_over_time(0.5, {job=\"nginx\",server_name=~`__OTLP_NGINX_SERVER_NAME_REGEX__`,server_name=~\"${domain:regex}\"} | json observed_status=\"status\", request_seconds=\"request_time\", upstream_seconds=\"upstream_response_time\" | __error__=\"\" | unwrap request_seconds | __error__=\"\" [$__auto]) by (server_name)",
+          "legendFormat": "{{server_name}} · p50",
+          "queryType": "range"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "quantile_over_time(0.95, {job=\"nginx\",server_name=~`__OTLP_NGINX_SERVER_NAME_REGEX__`,server_name=~\"${domain:regex}\"} | json observed_status=\"status\", request_seconds=\"request_time\", upstream_seconds=\"upstream_response_time\" | __error__=\"\" | unwrap request_seconds | __error__=\"\" [$__auto]) by (server_name)",
+          "legendFormat": "{{server_name}} · p95",
+          "queryType": "range"
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "quantile_over_time(0.99, {job=\"nginx\",server_name=~`__OTLP_NGINX_SERVER_NAME_REGEX__`,server_name=~\"${domain:regex}\"} | json observed_status=\"status\", request_seconds=\"request_time\", upstream_seconds=\"upstream_response_time\" | __error__=\"\" | unwrap request_seconds | __error__=\"\" [$__auto]) by (server_name)",
+          "legendFormat": "{{server_name}} · p99",
+          "queryType": "range"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 2,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "클라이언트 요청을 Nginx가 처리하는 데 걸린 시간의 분위수입니다. 백엔드 p95와 차이가 커지면 업스트림 시간을 확인합니다."
+    },
+    {
+      "id": 4,
+      "title": "업스트림 p95",
+      "description": "단일 업스트림 응답 시간이 기록된 요청의 p95입니다. 인그레스 지연과 함께 오르면 백엔드·연결 경로를 조사합니다.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "quantile_over_time(0.95, {job=\"nginx\",server_name=~`__OTLP_NGINX_SERVER_NAME_REGEX__`,server_name=~\"${domain:regex}\"} | json observed_status=\"status\", request_seconds=\"request_time\", upstream_seconds=\"upstream_response_time\" | __error__=\"\" | upstream_seconds=~`[0-9]+(\\.[0-9]+)?` | unwrap upstream_seconds | __error__=\"\" [$__auto]) by (server_name)",
+          "legendFormat": "{{server_name}}",
+          "queryType": "range"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s",
+          "decimals": 2,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "title": "상태 코드별 요청률",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "sum by (observed_status) (rate({job=\"nginx\",server_name=~`__OTLP_NGINX_SERVER_NAME_REGEX__`,server_name=~\"${domain:regex}\"} | json observed_status=\"status\", request_seconds=\"request_time\", upstream_seconds=\"upstream_response_time\" | __error__=\"\" [$__auto]))",
+          "legendFormat": "HTTP {{observed_status}}",
+          "queryType": "range"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "decimals": 2,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "상태 코드별 초당 요청입니다. 502·504 증가를 보면 업스트림 연결 오류와 타임아웃을 확인합니다."
+    },
+    {
+      "id": 6,
+      "title": "도메인별 HTTP 5xx 요청률",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "sum by (server_name) (rate({job=\"nginx\",server_name=~`__OTLP_NGINX_SERVER_NAME_REGEX__`,server_name=~\"${domain:regex}\"} | json observed_status=\"status\", request_seconds=\"request_time\", upstream_seconds=\"upstream_response_time\" | __error__=\"\" | observed_status >= 500 | __error__=\"\" [$__auto])) or (0 * sum by (server_name) (rate({job=\"nginx\",server_name=~`__OTLP_NGINX_SERVER_NAME_REGEX__`,server_name=~\"${domain:regex}\"} [$__auto])))",
+          "legendFormat": "{{server_name}}",
+          "queryType": "range"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps",
+          "decimals": 2,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "도메인별 초당 5xx 요청 수입니다. 오류 비율과 함께 비교하면 적은 표본의 과대 해석을 줄일 수 있습니다."
+    },
+    {
+      "id": 7,
+      "title": "Nginx 접근 로그",
+      "description": "도메인, 메서드, 상태, 처리 시간의 요약입니다. 전체 요청 URL이나 IP를 이 패널에 표시하지 않습니다.",
+      "type": "logs",
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 24,
+        "h": 12
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "{job=\"nginx\",server_name=~`__OTLP_NGINX_SERVER_NAME_REGEX__`,server_name=~\"${domain:regex}\"} | json request_method=\"method\", observed_status=\"status\", request_seconds=\"request_time\" | __error__=\"\" | line_format \"{{.server_name}} {{.request_method}} HTTP {{.observed_status}} {{.request_seconds}}s\"",
+          "queryType": "range",
+          "maxLines": 200
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showTime": true,
+        "showLabels": false,
+        "showCommonLabels": false,
+        "wrapLogMessage": true,
+        "enableLogDetails": true,
+        "sortOrder": "Descending",
+        "dedupStrategy": "none"
+      }
+    }
+  ]
+}
