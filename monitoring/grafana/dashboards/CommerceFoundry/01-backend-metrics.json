@@ -1,6 +1,6 @@
 {
   "uid": "commerce-foundry-backend-metrics",
-  "title": "Commerce Foundry 백엔드 메트릭",
+  "title": "Commerce Foundry (mokoyuri)",
   "description": "중앙 OTLP 수집기와 개발 백엔드 서비스의 상태 및 요청·JVM 메트릭",
   "tags": [
     "commerce-foundry",
@@ -340,6 +340,18 @@
           "showLegend": true
         }
       }
+    }
+  ],
+  "links": [
+    {
+      "title": "Commerce Foundry 화면",
+      "type": "dashboards",
+      "tags": [
+        "commerce-foundry"
+      ],
+      "asDropdown": true,
+      "includeVars": true,
+      "keepTime": true
     }
   ]
 }
