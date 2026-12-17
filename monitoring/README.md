@@ -403,7 +403,7 @@ service-discovery는 Eureka 유지보수 로그를 주기적으로 출력하므�
 
 ## Commerce Foundry 백엔드 메트릭
 
-Commerce Foundry 개발 백엔드는 [별도 OTLP 수집기](commerce-metrics/README.md)를 통해 메트릭을 보냅니다. deploy의 기존 Prometheus와 Grafana가 수집하고, Grafana의 `CommerceFoundry` 폴더에서 **Commerce Foundry (mokoyuri)** 개요와 상세 화면을 조회합니다.
+Commerce Foundry 개발 백엔드는 앱 Docker 네트워크의 [OTLP 릴레이와 deploy 수집기](commerce-metrics/README.md)를 통해 메트릭을 보냅니다. 두 호스트 사이의 전송은 mTLS와 개발용 Bearer 토큰으로 인증합니다. deploy의 기존 Prometheus와 Grafana가 수집하고, Grafana의 `CommerceFoundry` 폴더에서 **Commerce Foundry (mokoyuri)** 개요와 상세 화면을 조회합니다.
 
 | 화면 | 데이터와 구분 기준 |
 | --- | --- |

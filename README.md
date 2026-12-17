@@ -38,8 +38,8 @@ CPU · 메모리 · swap 은 `2026-08-14` 실측값입니다. 메모리는 `free
 | `192.168.0.10` ollama-01 | ollama, open-webui, kafka-1/2/3, kafka-exporter, kafka-ui, vault, jenkins-controller, jenkins-builder-agent, searxng |
 | `192.168.0.11` main-server | BossPickSeoul **dev 백엔드**, 혼디가개 **dev 백엔드 · 프론트**, mysql, **postgresql**(2026-10-23, commerce-foundry dev DB), redis-node1 + sentinel1, backend-dev-agent, frontend-dev-agent |
 | `192.168.0.12` storage | nginx, certbot, fail2ban, logrotate, minio, redis-node3 + sentinel3, web-ssr(tripmarble) |
-| `192.168.0.13` backend-1 | commerce-foundry **dev 백엔드 · 프론트**(예정. sneezecast 는 2026-10-30 배포 보류 — 설정은 유지), backend-dev2-agent · frontend-dev2-agent(env 준비, Jenkins 노드 생성 대기), redis-node2 + sentinel2 |
-| `192.168.0.14` deploy | grafana, prometheus, loki, promtail, node-exporter (2026-10-12 `docker ps` 실측), cloudflare-ddns(예정 — Cloudflare 로 옮긴 zone 부터, #59) |
+| `192.168.0.13` backend-1 | commerce-foundry **dev 백엔드 · 프론트**(예정. sneezecast 는 2026-10-30 배포 보류 — 설정은 유지), backend-dev2-agent · frontend-dev2-agent(env 준비, Jenkins 노드 생성 대기), redis-node2 + sentinel2, Commerce Foundry dev OTLP 릴레이 |
+| `192.168.0.14` deploy | grafana, prometheus, loki, promtail, node-exporter (2026-10-12 `docker ps` 실측), Commerce Foundry dev OTLP 수집기, cloudflare-ddns(예정 — Cloudflare 로 옮긴 zone 부터, #59) |
 | `192.168.0.9` backend-server | docker, backend-prod-agent, frontend-prod-agent — 각 프로젝트 **prod 백엔드**와 혼디가개 **prod 프론트** 배포 대상 (2026-10-10). 개인 도구 **trading-desk** 웹 · 백엔드 컨테이너(2026-11-04. 수동 배포. develop 머지 뒤 Jenkins 자동 배포 · Vault `kv/trading-desk` env 로 옮기는 중 — #70, 잡 · credential 등록 뒤) |
 
 **trading-desk(개인 도구, 2026-11-04, #68)** 는 `trading.8llow8llowme.com` → storage nginx → `192.168.0.9:10088`(웹 컨테이너) → 백엔드 컨테이너 → `.11` PostgreSQL(DB `trading_desk` · 계정 `trading_desk` · 스키마 `desk`). 사용자 1명이 쓰는 도구라 dev DB 인스턴스를 함께 쓰는 예외다(아래 4절 2번). 정기 백업이 없으므로 앱 저장소의 배포 문서대로 `pg_dump` 한다. 로그인 실패는 fail2ban `nginx-trading-login` 이 막는다.
@@ -318,6 +318,7 @@ prod 의 DB 위치는 아직 정하지 않았습니다.
 - 프론트는 aarch64 라 x86_64 빌더 산출물의 네이티브 모듈을 그대로 쓰지 않는다(4절 6번) — 배포 호스트에서 이미지를 빌드한다(앱 레포 #199).
 - deploy agent: `backend-dev2-agent`(라벨 `deploy-backend-dev2`) · `frontend-dev2-agent`(라벨 `deploy-frontend-dev2`, 신설). 역할 이름이라 다른 프로젝트가 `.13` 에 오면 같이 쓰고 프로젝트는 잡 · lock 으로 나뉜다. `.13` 의 `~/infra/jenkins/.env.backend-dev2` · `.env.frontend-dev2` 를 만들어 두었고 **Jenkins UI 노드 생성 → secret 기입 → `sh install-jenkins-agent.sh .env.<이름>`** 만 남았다(jenkins/README.md).
 - 배포 디렉터리: `.13` 의 `~/deploy/commerce-foundry`.
+- 개발 메트릭은 backend-1의 Docker 내부 릴레이를 거쳐 deploy 수집기로 전송합니다. 호스트 간 전송은 사설망 mTLS와 Bearer 토큰을 사용합니다. [구성 및 복구 가이드](monitoring/commerce-metrics/README.md)
 
 ### prod — 앱은 backend-server(`.9`), DB 는 전용 서버 신설
 

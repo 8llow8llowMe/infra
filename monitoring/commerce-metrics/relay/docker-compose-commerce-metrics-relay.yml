@@ -1,0 +1,32 @@
+services:
+  commerce-metrics-relay:
+    image: crowdsecurity/openresty:v1.2.5
+    entrypoint: ["/usr/local/openresty/bin/openresty"]
+    command: ["-c", "/etc/relay/nginx.conf", "-g", "daemon off;"]
+    user: "${RELAY_UID:?set the relay file owner UID}:${RELAY_GID:?set the relay file owner GID}"
+    extra_hosts:
+      - "commerce-metrics.home.arpa=${COMMERCE_OTLP_UPSTREAM_IP:?set the collector private address}"
+    volumes:
+      - ./nginx.conf:/etc/relay/nginx.conf:ro
+      - ./identity:/run/identity:ro
+    networks:
+      commerce:
+        aliases:
+          - commerce-metrics-relay
+    restart: unless-stopped
+    read_only: true
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 64m
+    cpus: 0.25
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "3"
+
+networks:
+  commerce:
+    external: true
+    name: ${COMMERCE_DOCKER_NETWORK:-commerce-foundry}
