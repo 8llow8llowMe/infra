@@ -1,0 +1,48 @@
+rule_files:
+  - ../targets/rules/availability.yml
+evaluation_interval: 30s
+
+tests:
+  - interval: 30s
+    input_series:
+      - series: 'up{job="legacy",instance="active-dev"}'
+        values: '1 0+0x5 1'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: PrometheusTargetDown
+        exp_alerts: []
+      - eval_time: 2m30s
+        alertname: PrometheusTargetDown
+        exp_alerts:
+          - exp_labels: {job: legacy, instance: active-dev, severity: warning}
+            exp_annotations: {summary: "Prometheus 수집 실패 (legacy, active-dev)"}
+      - eval_time: 3m30s
+        alertname: PrometheusTargetDown
+        exp_alerts: []
+  - interval: 30s
+    input_series:
+      - series: 'node_memory_MemAvailable_bytes{job="node",instance="test-node"}'
+        values: '5+0x20 30'
+      - series: 'node_memory_MemTotal_bytes{job="node",instance="test-node"}'
+        values: '100+0x21'
+      - series: 'node_filesystem_avail_bytes{job="node",instance="test-node",device="sda",mountpoint="/",fstype="ext4"}'
+        values: '10+0x20 50'
+      - series: 'node_filesystem_size_bytes{job="node",instance="test-node",device="sda",mountpoint="/",fstype="ext4"}'
+        values: '100+0x21'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: NodeMemoryLow
+        exp_alerts:
+          - exp_labels: {job: node, instance: test-node, severity: warning}
+            exp_annotations: {summary: "서버 가용 메모리 10% 미만 (test-node)"}
+      - eval_time: 10m
+        alertname: NodeRootDiskLow
+        exp_alerts:
+          - exp_labels: {job: node, instance: test-node, device: sda, mountpoint: "/", fstype: ext4, severity: warning}
+            exp_annotations: {summary: "루트 파일시스템 가용량 15% 미만 (test-node)"}
+      - eval_time: 10m30s
+        alertname: NodeMemoryLow
+        exp_alerts: []
+      - eval_time: 10m30s
+        alertname: NodeRootDiskLow
+        exp_alerts: []

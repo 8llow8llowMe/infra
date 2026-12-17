@@ -1,0 +1,24 @@
+groups:
+  - name: infrastructure-availability
+    rules:
+      - alert: PrometheusTargetDown
+        expr: up{job!="prometheus"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Prometheus 수집 실패 ({{ $labels.job }}, {{ $labels.instance }})"
+      - alert: NodeMemoryLow
+        expr: node_memory_MemAvailable_bytes{job="node"} / node_memory_MemTotal_bytes{job="node"} < 0.10
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "서버 가용 메모리 10% 미만 ({{ $labels.instance }})"
+      - alert: NodeRootDiskLow
+        expr: node_filesystem_avail_bytes{job="node",mountpoint="/",fstype!~"tmpfs|overlay|rootfs"} / node_filesystem_size_bytes{job="node",mountpoint="/",fstype!~"tmpfs|overlay|rootfs"} < 0.15
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "루트 파일시스템 가용량 15% 미만 ({{ $labels.instance }})"

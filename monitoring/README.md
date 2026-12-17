@@ -303,7 +303,7 @@ sh install-promtail.sh
 
 백엔드 서비스는 Spring Actuator의 `/actuator/prometheus` 엔드포인트를 Prometheus가 scrape합니다.
 
-백엔드 배포 호스트는 환경별로 분리되어 있습니다. dev는 main-server(`192.168.0.11`, hostname `raspberrypi`, MySQL/Redis master 동거), prod는 backend-1(`192.168.0.13`)입니다. cloud/service와 dev/prod를 각각 별도 target 파일로 관리하며 파일명은 `<project>-<service_group>-<env>.yml` 형식입니다.
+개발 백엔드는 main-server에서 실행합니다. 운영 대상은 실배치와 메트릭 응답 확인 전까지 비워 둡니다. cloud/service와 dev/prod는 `<project>-<service_group>-<env>.yml` 파일로 구분합니다.
 
 | target 파일 | Prometheus job | 환경 |
 | --- | --- | --- |
@@ -325,7 +325,21 @@ sh install-promtail.sh
 | community-service | `192.168.0.11:6086/actuator/prometheus` |
 | batch-service | `192.168.0.11:6080/actuator/prometheus` |
 
-prod는 backend-1(`192.168.0.13`)의 `9xxx` 포트를 사용합니다. 실행하지 않는 서비스는 Prometheus와 Grafana에서 `DOWN`으로 표시됩니다.
+운영 배포 후에는 실제 주소의 `/actuator/prometheus` 응답을 확인하고, dev 파일과 동일한 `project`, `env`, `service`, `deployment` 라벨로 운영 대상을 등록합니다. 개발 배치 서비스는 포트가 게시되어 있지만 점검 당시 컨테이너 내부의 HTTP 리스너가 확인되지 않았습니다. 개발 대상은 유지하고 앱 기동과 메트릭 노출을 점검합니다.
+
+### Prometheus 경보
+
+`prometheus/targets/rules/availability.yml`은 스크레이프 실패(2분), 서버 가용 메모리 10% 미만(10분), 루트 디스크 가용량 15% 미만(10분)을 감지합니다. 결과는 Prometheus `/alerts`에서 확인합니다. 외부 알림 전송은 승인된 수신처와 Alertmanager 설정이 필요합니다.
+
+변경 파일을 백업하고 단일 파일로 마운트한 `prometheus.yml`의 기존 inode를 유지해 반영합니다.
+
+```sh
+docker exec prometheus promtool check config /etc/prometheus/prometheus.yml
+curl -fsS -X POST http://127.0.0.1:9090/-/reload
+curl -fsS http://127.0.0.1:9090/api/v1/rules
+```
+
+설정 오류가 나거나 예상 밖의 대상이 사라지면 변경 파일을 백업본으로 복원해 다시 검사하고 reload합니다.
 
 ## 혼디가개 백엔드 메트릭 수집 (#28)
 
