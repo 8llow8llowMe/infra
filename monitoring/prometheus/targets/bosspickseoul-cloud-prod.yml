@@ -1,21 +1,2 @@
-- targets:
-    - 192.168.0.13:9761
-  labels:
-    project: bosspickseoul
-    service_group: cloud
-    env: prod
-    host: backend-1
-    service: service-discovery
-    container: bosspickseoul-service-discovery-prod
-    deployment: bosspickseoul-service-discovery-prod
-
-- targets:
-    - 192.168.0.13:9000
-  labels:
-    project: bosspickseoul
-    service_group: cloud
-    env: prod
-    host: backend-1
-    service: api-gateway
-    container: bosspickseoul-api-gateway-prod
-    deployment: bosspickseoul-api-gateway-prod
+# 운영 컨테이너 배치와 메트릭 응답을 확인한 다음에 대상을 등록한다.
+[]
