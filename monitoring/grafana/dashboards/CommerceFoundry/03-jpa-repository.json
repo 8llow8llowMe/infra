@@ -1,0 +1,549 @@
+{
+  "uid": "commerce-foundry-jpa-repository",
+  "title": "Commerce Foundry (mokoyuri) · JPA 리포지토리 성능",
+  "description": "Repository 호출과 HikariCP 연결 상태를 같은 서비스 기준으로 비교합니다.",
+  "tags": [
+    "commerce-foundry",
+    "backend"
+  ],
+  "schemaVersion": 39,
+  "editable": false,
+  "refresh": "30s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "links": [
+    {
+      "title": "지표 읽는 법",
+      "type": "link",
+      "url": "/d/commerce-foundry-metrics-guide",
+      "keepTime": true
+    },
+    {
+      "title": "Commerce Foundry 화면",
+      "type": "dashboards",
+      "tags": [
+        "commerce-foundry"
+      ],
+      "asDropdown": true,
+      "includeVars": true,
+      "keepTime": true
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "environment",
+        "label": "환경",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": "label_values(up{job=\"commerce-foundry-metrics\"}, env)",
+        "refresh": 1,
+        "multi": false,
+        "includeAll": false,
+        "current": {
+          "text": "dev",
+          "value": "dev"
+        }
+      },
+      {
+        "name": "service",
+        "label": "서비스",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": "label_values(jvm_info{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\"}, service_name)",
+        "refresh": 1,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".+",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "현재 활성 연결",
+      "description": "현재 사용 중인 HikariCP 연결입니다. 최대 연결과 대기 요청을 함께 확인합니다.",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 8,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "interval": "30s",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum by (service_name, pool) (hikaricp_connections_active{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\"})",
+          "legendFormat": "{{service_name}} · {{pool}}",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 2,
+      "title": "연결 대기 요청",
+      "description": "풀에서 연결을 기다리는 작업 수입니다. 값이 지속적으로 0보다 크면 연결 점유와 풀 사용률을 확인합니다.",
+      "type": "stat",
+      "gridPos": {
+        "x": 8,
+        "y": 0,
+        "w": 8,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "interval": "30s",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum by (service_name, pool) (hikaricp_connections_pending{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\"})",
+          "legendFormat": "{{service_name}} · {{pool}}",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 3,
+      "title": "기간 내 연결 타임아웃",
+      "description": "선택 기간에 연결을 얻지 못해 타임아웃이 난 횟수입니다. 증가하면 연결 대기와 느린 트랜잭션을 확인합니다.",
+      "type": "stat",
+      "gridPos": {
+        "x": 16,
+        "y": 0,
+        "w": 8,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "interval": "30s",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum by (service_name, pool) (increase(hikaricp_connections_timeout_total{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\"}[$__range]))",
+          "legendFormat": "{{service_name}} · {{pool}}",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "none",
+        "graphMode": "none",
+        "textMode": "auto"
+      }
+    },
+    {
+      "id": 4,
+      "title": "연결 풀 사용률",
+      "description": "활성 연결을 최대 연결 수로 나눕니다. 최대치 근처에서 대기나 타임아웃이 늘면 풀 포화를 확인합니다.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "interval": "30s",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum by (service_name, pool) (hikaricp_connections_active{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\"}) / clamp_min(sum by (service_name, pool) (hikaricp_connections_max{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\"}),1)",
+          "legendFormat": "{{service_name}} · {{pool}}",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 5,
+      "title": "활성·유휴·대기 연결",
+      "description": "활성 및 유휴 연결 수와 풀 대기 요청 수를 같이 봅니다. 유휴 연결 없이 대기가 늘면 원인 쿼리와 트랜잭션을 조사합니다.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "interval": "30s",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum by (service_name, pool) (hikaricp_connections_active{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\"})",
+          "legendFormat": "{{service_name}} · {{pool}} · 활성",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum by (service_name, pool) (hikaricp_connections_idle{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\"})",
+          "legendFormat": "{{service_name}} · {{pool}} · 유휴",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "C",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum by (service_name, pool) (hikaricp_connections_pending{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\"})",
+          "legendFormat": "{{service_name}} · {{pool}} · 대기",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 6,
+      "title": "Repository 초당 호출",
+      "description": "Spring Data Repository 호출률입니다. DB 서버의 SQL 실행 건수와는 다르며 지연시간을 해석할 때 호출량을 같이 봅니다.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "interval": "30s",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum by (service_name, repository) (rate(spring_data_repository_invocations_seconds_count{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\"}[$__rate_interval]))",
+          "legendFormat": "{{service_name}} · {{repository}}",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 7,
+      "title": "Repository 평균 응답 시간",
+      "description": "Repository 호출의 합계 시간을 실제 호출 수로 나눕니다. 호출이 없으면 비워 두며, 높아지면 연결 대기와 쿼리 지표를 비교합니다.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "interval": "30s",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum by (service_name, repository) (rate(spring_data_repository_invocations_seconds_sum{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\"}[$__rate_interval])) / (sum by (service_name, repository) (rate(spring_data_repository_invocations_seconds_count{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\"}[$__rate_interval])) > 0)",
+          "legendFormat": "{{service_name}} · {{repository}}",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 8,
+      "title": "Repository 비정상 종료율",
+      "description": "Spring Data가 SUCCESS 이외 상태로 기록한 호출 비율입니다. 증가하면 서비스 로그에서 실제 예외와 배포 시점을 확인합니다.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 20,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "interval": "30s",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "100 * ((sum by (service_name, repository) (rate(spring_data_repository_invocations_seconds_count{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",state!~\"SUCCESS|^$\"}[$__rate_interval])) or (0 * sum by (service_name, repository) (rate(spring_data_repository_invocations_seconds_count{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\"}[$__rate_interval])))) / (sum by (service_name, repository) (rate(spring_data_repository_invocations_seconds_count{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\"}[$__rate_interval])) > 0))",
+          "legendFormat": "{{service_name}} · {{repository}}",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 9,
+      "title": "평균 연결 획득 시간",
+      "description": "HikariCP가 연결을 얻기까지 걸린 평균 시간입니다. 대기 요청과 같이 오르면 연결 점유와 DB 지연을 확인합니다.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 20,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "interval": "30s",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum by (service_name, pool) (rate(hikaricp_connections_acquire_seconds_sum{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\"}[$__rate_interval])) / (sum by (service_name, pool) (rate(hikaricp_connections_acquire_seconds_count{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\"}[$__rate_interval])) > 0)",
+          "legendFormat": "{{service_name}} · {{pool}}",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    }
+  ]
+}

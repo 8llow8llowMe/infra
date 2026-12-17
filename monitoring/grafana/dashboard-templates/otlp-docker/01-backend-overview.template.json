@@ -1,0 +1,370 @@
+{
+  "uid": "__OTLP_PROJECT__-backend-metrics",
+  "title": "__OTLP_TITLE__",
+  "description": "중앙 OTLP 수집기와 개발 백엔드 서비스의 상태 및 요청·JVM 메트릭",
+  "tags": [
+    "__OTLP_PROJECT__",
+    "backend"
+  ],
+  "schemaVersion": 39,
+  "editable": false,
+  "refresh": "30s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "templating": {
+    "list": [
+      {
+        "name": "environment",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": "label_values(up{job=\"__OTLP_PROMETHEUS_JOB__\"}, env)",
+        "refresh": 1,
+        "current": {
+          "text": "__OTLP_DEFAULT_ENVIRONMENT__",
+          "value": "__OTLP_DEFAULT_ENVIRONMENT__"
+        }
+      },
+      {
+        "name": "service",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "prometheus"
+        },
+        "query": "label_values(jvm_memory_used_bytes{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"$environment\"}, service_name)",
+        "refresh": 1,
+        "includeAll": true,
+        "allValue": ".+",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "수집기 연결",
+      "type": "stat",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "min(up{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"$environment\"})",
+          "legendFormat": "{{service_name}}",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "none"
+      },
+      "description": "Prometheus가 OTLP 수집기에 연결되면 1입니다. 0이면 수집 대상과 수집기 헬스를 먼저 확인합니다."
+    },
+    {
+      "id": 2,
+      "title": "메트릭을 보내는 서비스",
+      "type": "stat",
+      "gridPos": {
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "count(count by (service_name) (jvm_memory_used_bytes{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"$environment\",service_name=~\"$service\"})) or vector(0)",
+          "legendFormat": "{{service_name}}",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "none"
+      },
+      "description": "최근 JVM 샘플이 있는 서비스 수입니다. 배포 대상과 비교하고 예상보다 적으면 해당 서비스의 전송 설정을 확인합니다."
+    },
+    {
+      "id": 7,
+      "title": "마지막 JVM 샘플 이후 시간",
+      "type": "stat",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 4
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "time() - max by (service_name) (timestamp(jvm_memory_used_bytes{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"$environment\",service_name=~\"$service\"}))",
+          "legendFormat": "{{service_name}}",
+          "instant": true,
+          "range": false
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "values": false
+        },
+        "colorMode": "none"
+      },
+      "description": "최근 JVM 메트릭이 생성된 뒤 지난 시간입니다. 여러 수집 주기 동안 늘면 앱 송신, TLS·인증 상태와 스크레이프를 확인합니다."
+    },
+    {
+      "id": 3,
+      "title": "초당 HTTP 요청",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (service_name) (rate(http_server_requests_seconds_count{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"$environment\",service_name=~\"$service\"}[$__rate_interval]))",
+          "legendFormat": "{{service_name}}",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      },
+      "description": "서비스별 초당 HTTP 요청입니다. 늘거나 줄면 배포·캠페인·호출 실패 여부를 평소 같은 시간대와 비교합니다."
+    },
+    {
+      "id": 4,
+      "title": "HTTP 5xx 비율",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "100 * ((sum by (service_name) (rate(http_server_requests_seconds_count{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"$environment\",service_name=~\"$service\",status=~\"5..\"}[$__rate_interval])) or 0 * sum by (service_name) (rate(http_server_requests_seconds_count{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"$environment\",service_name=~\"$service\"}[$__rate_interval]))) / clamp_min(sum by (service_name) (rate(http_server_requests_seconds_count{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"$environment\",service_name=~\"$service\"}[$__rate_interval])), 1e-9))",
+          "legendFormat": "{{service_name}}",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      },
+      "description": "전체 HTTP 응답에서 5xx가 차지하는 비율입니다. 지속 상승하면 실제 5xx 요청 수와 백엔드 로그를 함께 확인합니다."
+    },
+    {
+      "id": 5,
+      "title": "HTTP p95 응답 시간",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le, service_name) (rate(http_server_requests_seconds_bucket{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"$environment\",service_name=~\"$service\"}[$__rate_interval])))",
+          "legendFormat": "{{service_name}}",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      },
+      "description": "요청 중 약 95%가 이 시간 이내에 끝났습니다. 값이 높아지면 HTTP 상세에서 서비스와 경로 범위를 좁힙니다."
+    },
+    {
+      "id": 6,
+      "title": "JVM 힙 사용량",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (service_name) (jvm_memory_used_bytes{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"$environment\",service_name=~\"$service\",area=\"heap\"})",
+          "legendFormat": "{{service_name}}",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        }
+      },
+      "description": "JVM 힙에 남아 있는 객체가 차지하는 메모리입니다. GC 뒤에도 기준선이 계속 올라가면 JVM 상세의 힙 사용률과 GC를 확인합니다."
+    }
+  ],
+  "links": [
+    {
+      "title": "지표 읽는 법",
+      "type": "link",
+      "url": "/d/__OTLP_PROJECT__-metrics-guide",
+      "keepTime": true
+    },
+    {
+      "title": "__OTLP_NAVIGATION_TITLE__",
+      "type": "dashboards",
+      "tags": [
+        "__OTLP_PROJECT__"
+      ],
+      "asDropdown": true,
+      "includeVars": true,
+      "keepTime": true
+    }
+  ]
+}

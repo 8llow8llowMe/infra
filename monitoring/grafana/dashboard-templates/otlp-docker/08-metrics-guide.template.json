@@ -1,0 +1,62 @@
+{
+  "uid": "__OTLP_PROJECT__-metrics-guide",
+  "title": "__OTLP_TITLE__ · 지표 읽는 법",
+  "description": "지표의 정상·이상 신호를 해석하고 어떤 화면을 확인할지 안내합니다.",
+  "tags": [
+    "__OTLP_PROJECT__",
+    "backend"
+  ],
+  "schemaVersion": 39,
+  "editable": false,
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "links": [
+    {
+      "title": "__OTLP_NAVIGATION_TITLE__",
+      "type": "dashboards",
+      "tags": [
+        "__OTLP_PROJECT__"
+      ],
+      "asDropdown": true,
+      "includeVars": true,
+      "keepTime": true
+    }
+  ],
+  "templating": {
+    "list": []
+  },
+  "panels": [
+    {
+      "id": 1,
+      "type": "text",
+      "title": "대시보드 열기",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 24,
+        "h": 5
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "[백엔드 개요](/d/__OTLP_PROJECT__-backend-metrics) · [백엔드 로그](/d/__OTLP_PROJECT__-backend-logs) · [JPA](/d/__OTLP_PROJECT__-jpa-repository) · [HTTP 성능](/d/__OTLP_PROJECT__-http-performance) · [JVM](/d/__OTLP_PROJECT__-jvm-runtime) · [Executor](/d/__OTLP_PROJECT__-executor-threadpool) · [Nginx](/d/__OTLP_PROJECT__-nginx)\n\n패널 왼쪽 위의 ⓘ를 열면 지표의 의미와 다음에 확인할 항목이 표시됩니다."
+      }
+    },
+    {
+      "id": 2,
+      "type": "text",
+      "title": "이상 신호 읽기",
+      "gridPos": {
+        "x": 0,
+        "y": 5,
+        "w": 24,
+        "h": 34
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "__OTLP_METRIC_GUIDE__"
+      }
+    }
+  ]
+}

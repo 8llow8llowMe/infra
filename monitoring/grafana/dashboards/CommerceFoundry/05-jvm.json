@@ -1,7 +1,7 @@
 {
-  "uid": "commerce-foundry-http-performance",
-  "title": "Commerce Foundry (mokoyuri) · HTTP 성능",
-  "description": "서비스·URI별 요청률, 응답 상태, 지연시간과 호출량을 확인합니다. 분위수는 서비스별 히스토그램에서 계산합니다.",
+  "uid": "commerce-foundry-jvm-runtime",
+  "title": "Commerce Foundry (mokoyuri) · JVM / 런타임 상세",
+  "description": "Micrometer JVM 메트릭으로 메모리, CPU, GC, 런타임 상태를 확인합니다.",
   "tags": [
     "commerce-foundry",
     "backend"
@@ -14,6 +14,12 @@
     "to": "now"
   },
   "links": [
+    {
+      "title": "지표 읽는 법",
+      "type": "link",
+      "url": "/d/commerce-foundry-metrics-guide",
+      "keepTime": true
+    },
     {
       "title": "Commerce Foundry 화면",
       "type": "dashboards",
@@ -61,31 +67,13 @@
           "text": "All",
           "value": "$__all"
         }
-      },
-      {
-        "name": "route",
-        "label": "URI",
-        "type": "query",
-        "datasource": {
-          "type": "prometheus",
-          "uid": "prometheus"
-        },
-        "query": "label_values(http_server_requests_seconds_count{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\"}, uri)",
-        "refresh": 1,
-        "multi": true,
-        "includeAll": true,
-        "allValue": ".+",
-        "current": {
-          "text": "All",
-          "value": "$__all"
-        }
       }
     ]
   },
   "panels": [
     {
       "id": 1,
-      "title": "전체 요청률",
+      "title": "가동 시간",
       "type": "stat",
       "gridPos": {
         "x": 0,
@@ -106,14 +94,15 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "sum(rate(http_server_requests_seconds_count{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",uri=~\"${route:regex}\"}[$__rate_interval]))",
+          "expr": "max by (service_name) (process_uptime_seconds{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\"})",
+          "legendFormat": "{{service_name}}",
           "instant": true,
           "range": false
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "reqps",
+          "unit": "s",
           "decimals": 2
         },
         "overrides": []
@@ -128,11 +117,12 @@
         "colorMode": "none",
         "graphMode": "none",
         "textMode": "auto"
-      }
+      },
+      "description": "프로세스 시작부터 지난 시간입니다. 예상과 달리 낮아졌다면 재시작, 배포 또는 OOM 기록을 확인합니다."
     },
     {
       "id": 2,
-      "title": "HTTP 5xx 요청률",
+      "title": "힙 사용률",
       "type": "stat",
       "gridPos": {
         "x": 6,
@@ -153,14 +143,15 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "sum(rate(http_server_requests_seconds_count{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",uri=~\"${route:regex}\",status=~\"5..\"}[$__rate_interval])) or (0 * sum(rate(http_server_requests_seconds_count{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",uri=~\"${route:regex}\"}[$__rate_interval])))",
+          "expr": "sum by (service_name) (jvm_memory_used_bytes{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",area=\"heap\"}) / sum by (service_name) (jvm_memory_max_bytes{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",area=\"heap\"} > 0)",
+          "legendFormat": "{{service_name}}",
           "instant": true,
           "range": false
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "reqps",
+          "unit": "percentunit",
           "decimals": 2
         },
         "overrides": []
@@ -175,11 +166,12 @@
         "colorMode": "none",
         "graphMode": "none",
         "textMode": "auto"
-      }
+      },
+      "description": "사용 중인 힙을 보고된 최대 힙과 비교합니다. GC 뒤에도 높게 유지되면 힙 기준선과 GC 정지 시간을 같이 봅니다."
     },
     {
       "id": 3,
-      "title": "전체 p95 응답 시간",
+      "title": "프로세스 CPU",
       "type": "stat",
       "gridPos": {
         "x": 12,
@@ -200,14 +192,15 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",uri=~\"${route:regex}\"}[$__rate_interval])))",
+          "expr": "max by (service_name) (process_cpu_usage{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\"})",
+          "legendFormat": "{{service_name}}",
           "instant": true,
           "range": false
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "s",
+          "unit": "percentunit",
           "decimals": 2
         },
         "overrides": []
@@ -222,11 +215,12 @@
         "colorMode": "none",
         "graphMode": "none",
         "textMode": "auto"
-      }
+      },
+      "description": "JVM 프로세스의 CPU 사용률입니다. 높은 상태가 계속되면 요청률, GC, Executor 사용률을 비교합니다."
     },
     {
       "id": 4,
-      "title": "선택 범위의 요청 수",
+      "title": "현재 JVM 스레드",
       "type": "stat",
       "gridPos": {
         "x": 18,
@@ -247,7 +241,8 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "sum(increase(http_server_requests_seconds_count{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",uri=~\"${route:regex}\"}[$__range]))",
+          "expr": "sum by (service_name) (jvm_threads_live{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\"})",
+          "legendFormat": "{{service_name}}",
           "instant": true,
           "range": false
         }
@@ -268,11 +263,12 @@
         "colorMode": "none",
         "graphMode": "none",
         "textMode": "auto"
-      }
+      },
+      "description": "실행 중이거나 대기 중인 JVM 스레드 수입니다. 평소보다 계속 늘면 스레드 상태와 Executor별 대기 작업을 확인합니다."
     },
     {
       "id": 5,
-      "title": "서비스별 초당 요청",
+      "title": "힙 사용량·할당량",
       "type": "timeseries",
       "gridPos": {
         "x": 0,
@@ -293,7 +289,145 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "sum by (service_name) (rate(http_server_requests_seconds_count{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",uri=~\"${route:regex}\"}[$__rate_interval]))",
+          "expr": "sum by (service_name) (jvm_memory_used_bytes{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",area=\"heap\"})",
+          "legendFormat": "{{service_name}} · 사용",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum by (service_name) (jvm_memory_committed_bytes{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",area=\"heap\"})",
+          "legendFormat": "{{service_name}} · 할당",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "힙의 사용량과 JVM이 확보한 용량입니다. GC 전후 오르내림과 장기 상승을 구분합니다."
+    },
+    {
+      "id": 6,
+      "title": "Non-heap 사용량·할당량",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 4,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "interval": "30s",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum by (service_name) (jvm_memory_used_bytes{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",area=\"nonheap\"})",
+          "legendFormat": "{{service_name}} · 사용",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum by (service_name) (jvm_memory_committed_bytes{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",area=\"nonheap\"})",
+          "legendFormat": "{{service_name}} · 할당",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "bytes",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "클래스 메타데이터 등 Non-heap의 사용량과 확보 용량입니다. 배포 후 안정화되는지, 계속 증가하는지 확인합니다."
+    },
+    {
+      "id": 7,
+      "title": "GC 정지 횟수",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 12,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "interval": "30s",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum by (service_name) (rate(jvm_gc_pause_seconds_count{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\"}[$__rate_interval]))",
           "legendFormat": "{{service_name}}",
           "instant": false,
           "range": true
@@ -301,8 +435,7 @@
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "reqps",
-          "decimals": 2,
+          "unit": "ops",
           "custom": {
             "drawStyle": "line",
             "lineWidth": 2,
@@ -325,161 +458,12 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
-    },
-    {
-      "id": 6,
-      "title": "서비스별 HTTP 4xx / 5xx 비율",
-      "type": "timeseries",
-      "gridPos": {
-        "x": 12,
-        "y": 4,
-        "w": 12,
-        "h": 8
       },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "interval": "30s",
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "editorMode": "code",
-          "expr": "100 * ((sum by (service_name) (rate(http_server_requests_seconds_count{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",uri=~\"${route:regex}\",status=~\"4..\"}[$__rate_interval])) or (0 * sum by (service_name) (rate(http_server_requests_seconds_count{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",uri=~\"${route:regex}\"}[$__rate_interval])))) / clamp_min(sum by (service_name) (rate(http_server_requests_seconds_count{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",uri=~\"${route:regex}\"}[$__rate_interval])), 1e-9))",
-          "legendFormat": "{{service_name}} · 4xx",
-          "instant": false,
-          "range": true
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "editorMode": "code",
-          "expr": "100 * ((sum by (service_name) (rate(http_server_requests_seconds_count{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",uri=~\"${route:regex}\",status=~\"5..\"}[$__rate_interval])) or (0 * sum by (service_name) (rate(http_server_requests_seconds_count{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",uri=~\"${route:regex}\"}[$__rate_interval])))) / clamp_min(sum by (service_name) (rate(http_server_requests_seconds_count{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",uri=~\"${route:regex}\"}[$__rate_interval])), 1e-9))",
-          "legendFormat": "{{service_name}} · 5xx",
-          "instant": false,
-          "range": true
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percent",
-          "decimals": 2,
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 8,
-            "spanNulls": false
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "showLegend": true,
-          "calcs": [
-            "lastNotNull"
-          ]
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      }
-    },
-    {
-      "id": 7,
-      "title": "서비스별 p50 / p95 / p99",
-      "type": "timeseries",
-      "gridPos": {
-        "x": 0,
-        "y": 12,
-        "w": 12,
-        "h": 8
-      },
-      "datasource": {
-        "type": "prometheus",
-        "uid": "prometheus"
-      },
-      "interval": "30s",
-      "targets": [
-        {
-          "refId": "A",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "editorMode": "code",
-          "expr": "histogram_quantile(0.5, sum by (service_name, le) (rate(http_server_requests_seconds_bucket{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",uri=~\"${route:regex}\"}[$__rate_interval])))",
-          "legendFormat": "{{service_name}} · p50",
-          "instant": false,
-          "range": true
-        },
-        {
-          "refId": "B",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "editorMode": "code",
-          "expr": "histogram_quantile(0.95, sum by (service_name, le) (rate(http_server_requests_seconds_bucket{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",uri=~\"${route:regex}\"}[$__rate_interval])))",
-          "legendFormat": "{{service_name}} · p95",
-          "instant": false,
-          "range": true
-        },
-        {
-          "refId": "C",
-          "datasource": {
-            "type": "prometheus",
-            "uid": "prometheus"
-          },
-          "editorMode": "code",
-          "expr": "histogram_quantile(0.99, sum by (service_name, le) (rate(http_server_requests_seconds_bucket{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",uri=~\"${route:regex}\"}[$__rate_interval])))",
-          "legendFormat": "{{service_name}} · p99",
-          "instant": false,
-          "range": true
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "s",
-          "decimals": 2,
-          "custom": {
-            "drawStyle": "line",
-            "lineWidth": 2,
-            "fillOpacity": 8,
-            "spanNulls": false
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "showLegend": true,
-          "calcs": [
-            "lastNotNull"
-          ]
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      }
+      "description": "초당 GC 정지 횟수입니다. 일시 증가보다 GC 정지 시간과 HTTP p95가 같이 올라가는지가 중요합니다."
     },
     {
       "id": 8,
-      "title": "상태 코드별 초당 요청",
+      "title": "GC 정지 시간",
       "type": "timeseries",
       "gridPos": {
         "x": 12,
@@ -500,15 +484,15 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "sum by (service_name, status) (rate(http_server_requests_seconds_count{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",uri=~\"${route:regex}\"}[$__rate_interval]))",
-          "legendFormat": "{{service_name}} · {{status}}",
+          "expr": "histogram_quantile(0.95, sum by (service_name, le) (rate(jvm_gc_pause_seconds_bucket{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\"}[$__rate_interval]))) and on(service_name) (sum by (service_name) (rate(jvm_gc_pause_seconds_count{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\"}[$__rate_interval])) > 0)",
+          "legendFormat": "{{service_name}} · p95",
           "instant": false,
           "range": true
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "reqps",
+          "unit": "s",
           "decimals": 2,
           "custom": {
             "drawStyle": "line",
@@ -532,17 +516,18 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "description": "선택한 구간에서 실제 GC 정지가 발생한 서비스의 p95입니다. HTTP 지연도 함께 늘어나는지 확인합니다."
     },
     {
       "id": 9,
-      "title": "요청량 상위 경로",
-      "type": "table",
+      "title": "프로세스 CPU",
+      "type": "timeseries",
       "gridPos": {
         "x": 0,
         "y": 20,
         "w": 12,
-        "h": 9
+        "h": 8
       },
       "datasource": {
         "type": "prometheus",
@@ -557,37 +542,50 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "topk(10, sum by (service_name, method, uri) (increase(http_server_requests_seconds_count{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",uri=~\"${route:regex}\"}[$__range])))",
-          "instant": true,
-          "range": false,
-          "format": "table"
+          "expr": "max by (service_name) (process_cpu_usage{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\"})",
+          "legendFormat": "{{service_name}}",
+          "instant": false,
+          "range": true
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "short"
+          "unit": "percentunit",
+          "decimals": 2,
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
         },
         "overrides": []
       },
       "options": {
-        "showHeader": true,
-        "sortBy": [
-          {
-            "displayName": "Value",
-            "desc": true
-          }
-        ]
-      }
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "시간에 따른 프로세스 CPU 사용률입니다. 높은 구간의 요청량과 GC 변화를 같이 확인합니다."
     },
     {
       "id": 10,
-      "title": "p95 상위 경로",
-      "type": "table",
+      "title": "JVM 스레드 상태",
+      "type": "timeseries",
       "gridPos": {
         "x": 12,
         "y": 20,
         "w": 12,
-        "h": 9
+        "h": 8
       },
       "datasource": {
         "type": "prometheus",
@@ -602,27 +600,140 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "topk(10, histogram_quantile(0.95, sum by (service_name, method, uri, le) (rate(http_server_requests_seconds_bucket{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",uri=~\"${route:regex}\"}[$__rate_interval]))))",
-          "instant": true,
-          "range": false,
-          "format": "table"
+          "expr": "sum by (service_name, state) (jvm_threads_states{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\"})",
+          "legendFormat": "{{service_name}} · {{state}}",
+          "instant": false,
+          "range": true
         }
       ],
       "fieldConfig": {
         "defaults": {
-          "unit": "s",
-          "decimals": 2
+          "unit": "short",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
         },
         "overrides": []
       },
       "options": {
-        "showHeader": true,
-        "sortBy": [
-          {
-            "displayName": "Value",
-            "desc": true
-          }
-        ]
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "JVM 스레드 상태별 수입니다. BLOCKED가 늘면 잠금 경합을 확인하고, 유휴 풀의 WAITING은 평소 추세와 비교합니다."
+    },
+    {
+      "id": 11,
+      "title": "열린 파일 사용률",
+      "description": "프로세스가 사용 중인 파일 디스크립터의 비율입니다. 한계에 근접해 계속 상승하면 소켓과 파일 자원의 반환을 확인합니다.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "interval": "30s",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum by (service_name) (process_files_open{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\"}) / clamp_min(sum by (service_name) (process_files_max{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\"}),1)",
+          "legendFormat": "{{service_name}}",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      }
+    },
+    {
+      "id": 12,
+      "title": "GC 시간 비율",
+      "description": "Micrometer가 관측한 GC 오버헤드입니다. 높은 구간에서 CPU, 힙, HTTP p95가 같이 변하는지 확인합니다.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 28,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "interval": "30s",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "max by (service_name) (jvm_gc_overhead{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\"})",
+          "legendFormat": "{{service_name}}",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
       }
     }
   ]

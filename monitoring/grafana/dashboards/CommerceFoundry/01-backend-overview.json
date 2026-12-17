@@ -89,7 +89,8 @@
           "values": false
         },
         "colorMode": "none"
-      }
+      },
+      "description": "Prometheus가 OTLP 수집기에 연결되면 1입니다. 0이면 수집 대상과 수집기 헬스를 먼저 확인합니다."
     },
     {
       "id": 2,
@@ -132,7 +133,8 @@
           "values": false
         },
         "colorMode": "none"
-      }
+      },
+      "description": "최근 JVM 샘플이 있는 서비스 수입니다. 배포 대상과 비교하고 예상보다 적으면 해당 서비스의 전송 설정을 확인합니다."
     },
     {
       "id": 7,
@@ -175,7 +177,8 @@
           "values": false
         },
         "colorMode": "none"
-      }
+      },
+      "description": "최근 JVM 메트릭이 생성된 뒤 지난 시간입니다. 여러 수집 주기 동안 늘면 앱 송신, TLS·인증 상태와 스크레이프를 확인합니다."
     },
     {
       "id": 3,
@@ -216,7 +219,8 @@
           "placement": "bottom",
           "showLegend": true
         }
-      }
+      },
+      "description": "서비스별 초당 HTTP 요청입니다. 늘거나 줄면 배포·캠페인·호출 실패 여부를 평소 같은 시간대와 비교합니다."
     },
     {
       "id": 4,
@@ -257,7 +261,8 @@
           "placement": "bottom",
           "showLegend": true
         }
-      }
+      },
+      "description": "전체 HTTP 응답에서 5xx가 차지하는 비율입니다. 지속 상승하면 실제 5xx 요청 수와 백엔드 로그를 함께 확인합니다."
     },
     {
       "id": 5,
@@ -298,7 +303,8 @@
           "placement": "bottom",
           "showLegend": true
         }
-      }
+      },
+      "description": "요청 중 약 95%가 이 시간 이내에 끝났습니다. 값이 높아지면 HTTP 상세에서 서비스와 경로 범위를 좁힙니다."
     },
     {
       "id": 6,
@@ -339,10 +345,17 @@
           "placement": "bottom",
           "showLegend": true
         }
-      }
+      },
+      "description": "JVM 힙에 남아 있는 객체가 차지하는 메모리입니다. GC 뒤에도 기준선이 계속 올라가면 JVM 상세의 힙 사용률과 GC를 확인합니다."
     }
   ],
   "links": [
+    {
+      "title": "지표 읽는 법",
+      "type": "link",
+      "url": "/d/commerce-foundry-metrics-guide",
+      "keepTime": true
+    },
     {
       "title": "Commerce Foundry 화면",
       "type": "dashboards",

@@ -1,7 +1,7 @@
 {
   "uid": "commerce-foundry-backend-logs",
   "title": "Commerce Foundry (mokoyuri) · 백엔드 로그",
-  "description": "Loki에서 Commerce Foundry 개발 백엔드 컨테이너의 로그만 조회합니다.",
+  "description": "Loki에서 선택한 개발 백엔드 컨테이너의 로그만 조회합니다.",
   "tags": [
     "commerce-foundry",
     "backend"
@@ -14,6 +14,12 @@
     "to": "now"
   },
   "links": [
+    {
+      "title": "지표 읽는 법",
+      "type": "link",
+      "url": "/d/commerce-foundry-metrics-guide",
+      "keepTime": true
+    },
     {
       "title": "Commerce Foundry 화면",
       "type": "dashboards",
@@ -115,7 +121,8 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "description": "컨테이너별 초당 로그 수입니다. 갑자기 늘면 오류 반복, 디버그 로그 변경 또는 트래픽 증가를 비교합니다."
     },
     {
       "id": 2,
@@ -180,7 +187,8 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "description": "WARN·ERROR 문자열이 포함된 로그의 유입률입니다. 증가한 시점의 실제 로그와 같은 시간대 배포를 확인합니다."
     },
     {
       "id": 3,
@@ -223,7 +231,8 @@
         "enableLogDetails": true,
         "sortOrder": "Descending",
         "dedupStrategy": "none"
-      }
+      },
+      "description": "선택한 개발 백엔드 로그입니다. 컨테이너와 검색어로 범위를 좁혀 최초 오류 문맥을 확인합니다."
     }
   ]
 }

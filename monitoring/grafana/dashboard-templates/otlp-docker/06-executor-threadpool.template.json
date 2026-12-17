@@ -1,9 +1,9 @@
 {
-  "uid": "commerce-foundry-executor-threadpool",
-  "title": "Commerce Foundry (mokoyuri) · Executor / 스레드풀",
+  "uid": "__OTLP_PROJECT__-executor-threadpool",
+  "title": "__OTLP_TITLE__ · Executor / Thread Pool",
   "description": "Micrometer에 등록된 Executor의 실행 스레드, 크기, 대기열, 완료율과 JVM 스레드를 비교합니다.",
   "tags": [
-    "commerce-foundry",
+    "__OTLP_PROJECT__",
     "backend"
   ],
   "schemaVersion": 39,
@@ -15,10 +15,16 @@
   },
   "links": [
     {
-      "title": "Commerce Foundry 화면",
+      "title": "지표 읽는 법",
+      "type": "link",
+      "url": "/d/__OTLP_PROJECT__-metrics-guide",
+      "keepTime": true
+    },
+    {
+      "title": "__OTLP_NAVIGATION_TITLE__",
       "type": "dashboards",
       "tags": [
-        "commerce-foundry"
+        "__OTLP_PROJECT__"
       ],
       "asDropdown": true,
       "includeVars": true,
@@ -35,13 +41,13 @@
           "type": "prometheus",
           "uid": "prometheus"
         },
-        "query": "label_values(up{job=\"commerce-foundry-metrics\"}, env)",
+        "query": "label_values(up{job=\"__OTLP_PROMETHEUS_JOB__\"}, env)",
         "refresh": 1,
         "multi": false,
         "includeAll": false,
         "current": {
-          "text": "dev",
-          "value": "dev"
+          "text": "__OTLP_DEFAULT_ENVIRONMENT__",
+          "value": "__OTLP_DEFAULT_ENVIRONMENT__"
         }
       },
       {
@@ -52,7 +58,7 @@
           "type": "prometheus",
           "uid": "prometheus"
         },
-        "query": "label_values(jvm_info{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\"}, service_name)",
+        "query": "label_values(jvm_info{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"${environment:regex}\"}, service_name)",
         "refresh": 1,
         "multi": true,
         "includeAll": true,
@@ -70,7 +76,7 @@
           "type": "prometheus",
           "uid": "prometheus"
         },
-        "query": "label_values(executor_pool_size_threads{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\"}, name)",
+        "query": "label_values(executor_pool_size_threads{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\"}, name)",
         "refresh": 1,
         "multi": true,
         "includeAll": true,
@@ -106,7 +112,7 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "sum(executor_active_threads{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",name=~\"${pool:regex}\"})",
+          "expr": "sum(executor_active_threads{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",name=~\"${pool:regex}\"})",
           "instant": true,
           "range": false
         }
@@ -127,7 +133,8 @@
         "colorMode": "none",
         "graphMode": "none",
         "textMode": "auto"
-      }
+      },
+      "description": "현재 작업을 실행 중인 스레드 합계입니다. 대기 작업과 완료율이 함께 악화될 때 처리량 부족을 의심합니다."
     },
     {
       "id": 2,
@@ -152,7 +159,7 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "sum(executor_pool_size_threads{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",name=~\"${pool:regex}\"})",
+          "expr": "sum(executor_pool_size_threads{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",name=~\"${pool:regex}\"})",
           "instant": true,
           "range": false
         }
@@ -173,7 +180,8 @@
         "colorMode": "none",
         "graphMode": "none",
         "textMode": "auto"
-      }
+      },
+      "description": "선택한 Executor가 현재 보유한 스레드 합계입니다. 등록된 다른 JVM 스레드는 별도 패널에서 확인합니다."
     },
     {
       "id": 3,
@@ -198,7 +206,7 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "sum(executor_queued_tasks{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",name=~\"${pool:regex}\"})",
+          "expr": "sum(executor_queued_tasks{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",name=~\"${pool:regex}\"})",
           "instant": true,
           "range": false
         }
@@ -219,7 +227,8 @@
         "colorMode": "none",
         "graphMode": "none",
         "textMode": "auto"
-      }
+      },
+      "description": "선택한 Executor에서 실행을 기다리는 작업 수입니다. 꾸준히 쌓이면 외부 호출과 DB 연결 대기를 확인합니다."
     },
     {
       "id": 4,
@@ -244,7 +253,7 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "sum(jvm_threads_live{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\"})",
+          "expr": "sum(jvm_threads_live{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\"})",
           "instant": true,
           "range": false
         }
@@ -265,7 +274,8 @@
         "colorMode": "none",
         "graphMode": "none",
         "textMode": "auto"
-      }
+      },
+      "description": "선택 서비스의 전체 JVM 스레드 수입니다. Executor가 아닌 스레드도 포함합니다."
     },
     {
       "id": 5,
@@ -290,7 +300,7 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "sum by (service_name, name) (executor_active_threads{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",name=~\"${pool:regex}\"})",
+          "expr": "sum by (service_name, name) (executor_active_threads{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",name=~\"${pool:regex}\"})",
           "legendFormat": "{{service_name}} · {{name}} · 실행",
           "instant": false,
           "range": true
@@ -302,7 +312,7 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "sum by (service_name, name) (executor_pool_size_threads{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",name=~\"${pool:regex}\"})",
+          "expr": "sum by (service_name, name) (executor_pool_size_threads{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",name=~\"${pool:regex}\"})",
           "legendFormat": "{{service_name}} · {{name}} · 보유",
           "instant": false,
           "range": true
@@ -333,12 +343,13 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "description": "풀별 실행 스레드와 보유 스레드를 비교합니다. 실행률이 높고 대기열도 늘면 풀별 일을 좁혀 봅니다."
     },
     {
       "id": 6,
       "title": "풀별 실행률",
-      "description": "실행 중인 스레드를 현재 보유 스레드 수로 나눕니다.",
+      "description": "실행 중인 스레드를 현재 보유 스레드 수로 나눕니다. 값이 높다고 풀의 최대 허용치에 도달한 것은 아니므로 대기열과 함께 봅니다.",
       "type": "timeseries",
       "gridPos": {
         "x": 12,
@@ -359,7 +370,7 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "sum by (service_name, name) (executor_active_threads{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",name=~\"${pool:regex}\"}) / clamp_min(sum by (service_name, name) (executor_pool_size_threads{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",name=~\"${pool:regex}\"}), 1)",
+          "expr": "sum by (service_name, name) (executor_active_threads{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",name=~\"${pool:regex}\"}) / clamp_min(sum by (service_name, name) (executor_pool_size_threads{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",name=~\"${pool:regex}\"}), 1)",
           "legendFormat": "{{service_name}} · {{name}}",
           "instant": false,
           "range": true
@@ -416,7 +427,7 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "sum by (service_name, name) (executor_queued_tasks{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",name=~\"${pool:regex}\"})",
+          "expr": "sum by (service_name, name) (executor_queued_tasks{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",name=~\"${pool:regex}\"})",
           "legendFormat": "{{service_name}} · {{name}}",
           "instant": false,
           "range": true
@@ -447,7 +458,8 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "description": "Executor마다 대기 중인 작업 수입니다. 특정 풀에만 쌓이는지 확인할 수 있습니다."
     },
     {
       "id": 8,
@@ -472,7 +484,7 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "sum by (service_name, name) (rate(executor_completed_tasks_total{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",name=~\"${pool:regex}\"}[$__rate_interval]))",
+          "expr": "sum by (service_name, name) (rate(executor_completed_tasks_total{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",name=~\"${pool:regex}\"}[$__rate_interval]))",
           "legendFormat": "{{service_name}} · {{name}}",
           "instant": false,
           "range": true
@@ -503,7 +515,8 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "description": "풀별 초당 완료 작업입니다. 대기열이 늘면서 완료율이 떨어지면 느린 작업이나 하위 시스템 지연을 확인합니다."
     },
     {
       "id": 9,
@@ -528,7 +541,7 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "sum by (service_name, name) (executor_pool_core_threads{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",name=~\"${pool:regex}\"})",
+          "expr": "sum by (service_name, name) (executor_pool_core_threads{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",name=~\"${pool:regex}\"})",
           "legendFormat": "{{service_name}} · {{name}} · 코어",
           "instant": false,
           "range": true
@@ -540,7 +553,7 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "sum by (service_name, name) (executor_pool_size_threads{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",name=~\"${pool:regex}\"})",
+          "expr": "sum by (service_name, name) (executor_pool_size_threads{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",name=~\"${pool:regex}\"})",
           "legendFormat": "{{service_name}} · {{name}} · 현재",
           "instant": false,
           "range": true
@@ -571,7 +584,8 @@
           "mode": "multi",
           "sort": "desc"
         }
-      }
+      },
+      "description": "설정 코어 스레드와 현재 생성된 스레드 수입니다. 오랫동안 늘어난다면 입력량과 작업 실행시간을 확인합니다."
     },
     {
       "id": 10,
@@ -596,7 +610,7 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "sum by (service_name, state) (jvm_threads_states{job=\"commerce-foundry-metrics\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\"})",
+          "expr": "sum by (service_name, state) (jvm_threads_states{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\"})",
           "legendFormat": "{{service_name}} · {{state}}",
           "instant": false,
           "range": true
@@ -611,6 +625,58 @@
             "fillOpacity": 8,
             "spanNulls": false
           }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "서비스별 JVM 스레드 상태입니다. 대기열 증가와 BLOCKED 증가가 같은 시간대에 있는지 비교합니다."
+    },
+    {
+      "id": 11,
+      "title": "Executor별 대기열 여유",
+      "description": "대기열에 더 넣을 수 있는 작업 수입니다. 여유가 거의 없고 대기열이 계속 늘 때 Executor 포화 가능성이 큽니다.",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 28,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "interval": "30s",
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "editorMode": "code",
+          "expr": "sum by (service_name, name) (executor_queue_remaining_tasks{job=\"__OTLP_PROMETHEUS_JOB__\",env=~\"${environment:regex}\",service_name=~\"${service:regex}\",name=~\"${pool:regex}\"})",
+          "legendFormat": "{{service_name}} · {{name}}",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
         },
         "overrides": []
       },

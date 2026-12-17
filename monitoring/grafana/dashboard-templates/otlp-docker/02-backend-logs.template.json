@@ -1,0 +1,238 @@
+{
+  "uid": "__OTLP_PROJECT__-backend-logs",
+  "title": "__OTLP_TITLE__ · 백엔드 로그",
+  "description": "Loki에서 선택한 개발 백엔드 컨테이너의 로그만 조회합니다.",
+  "tags": [
+    "__OTLP_PROJECT__",
+    "backend"
+  ],
+  "schemaVersion": 39,
+  "editable": false,
+  "refresh": "30s",
+  "time": {
+    "from": "now-1h",
+    "to": "now"
+  },
+  "links": [
+    {
+      "title": "지표 읽는 법",
+      "type": "link",
+      "url": "/d/__OTLP_PROJECT__-metrics-guide",
+      "keepTime": true
+    },
+    {
+      "title": "__OTLP_NAVIGATION_TITLE__",
+      "type": "dashboards",
+      "tags": [
+        "__OTLP_PROJECT__"
+      ],
+      "asDropdown": true,
+      "includeVars": true,
+      "keepTime": true
+    }
+  ],
+  "templating": {
+    "list": [
+      {
+        "name": "container",
+        "label": "컨테이너",
+        "type": "query",
+        "datasource": {
+          "type": "loki",
+          "uid": "loki"
+        },
+        "query": {
+          "label": "container",
+          "stream": "{container=~\"__OTLP_BACKEND_CONTAINER_REGEX__\",service_group=~\"cloud|service\"}",
+          "type": 1,
+          "refId": "VariableQuery"
+        },
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".+",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "search",
+        "label": "로그 검색",
+        "type": "textbox",
+        "query": "",
+        "current": {
+          "text": "",
+          "value": ""
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "서비스별 로그 유입률",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "sum by (container) (rate({container=~\"__OTLP_BACKEND_CONTAINER_REGEX__\",service_group=~\"cloud|service\",container=~\"${container:regex}\"} [$__auto]))",
+          "legendFormat": "{{container}}",
+          "queryType": "range"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "컨테이너별 초당 로그 수입니다. 갑자기 늘면 오류 반복, 디버그 로그 변경 또는 트래픽 증가를 비교합니다."
+    },
+    {
+      "id": 2,
+      "title": "WARN / ERROR 로그 유입률",
+      "type": "timeseries",
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "sum(rate({container=~\"__OTLP_BACKEND_CONTAINER_REGEX__\",service_group=~\"cloud|service\",container=~\"${container:regex}\"} |~ `\\bWARN\\b` [$__auto])) or vector(0)",
+          "legendFormat": "WARN",
+          "queryType": "range"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "sum(rate({container=~\"__OTLP_BACKEND_CONTAINER_REGEX__\",service_group=~\"cloud|service\",container=~\"${container:regex}\"} |~ `\\bERROR\\b` [$__auto])) or vector(0)",
+          "legendFormat": "ERROR",
+          "queryType": "range"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 8,
+            "spanNulls": false
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true,
+          "calcs": [
+            "lastNotNull"
+          ]
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "description": "WARN·ERROR 문자열이 포함된 로그의 유입률입니다. 증가한 시점의 실제 로그와 같은 시간대 배포를 확인합니다."
+    },
+    {
+      "id": 3,
+      "title": "백엔드 로그",
+      "type": "logs",
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 24,
+        "h": 15
+      },
+      "datasource": {
+        "type": "loki",
+        "uid": "loki"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "loki",
+            "uid": "loki"
+          },
+          "editorMode": "code",
+          "expr": "{container=~\"__OTLP_BACKEND_CONTAINER_REGEX__\",service_group=~\"cloud|service\",container=~\"${container:regex}\"} |= ${search:doublequote}",
+          "queryType": "range",
+          "maxLines": 200
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "showTime": true,
+        "showLabels": false,
+        "showCommonLabels": false,
+        "wrapLogMessage": true,
+        "enableLogDetails": true,
+        "sortOrder": "Descending",
+        "dedupStrategy": "none"
+      },
+      "description": "선택한 개발 백엔드 로그입니다. 컨테이너와 검색어로 범위를 좁혀 최초 오류 문맥을 확인합니다."
+    }
+  ]
+}
