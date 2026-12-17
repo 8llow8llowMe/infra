@@ -364,6 +364,8 @@ prod 의 DB 위치는 아직 정하지 않았습니다.
 
 ## 9. 컴포넌트 문서
 
+[Security Gateway 격리 검증 및 아키텍처](security-gateway/README.md)는 별도 Compose 프로젝트에서 검증한다.
+
 | 디렉터리 | 내용 |
 | --- | --- |
 | `nginx/` | 리버스 프록시, 도메인 라우팅 |

@@ -1,0 +1,65 @@
+name: infra-security-gateway-lab
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 5m
+    max-file: "3"
+
+services:
+  crowdsec:
+    image: crowdsecurity/crowdsec:v1.8.3
+    environment:
+      COLLECTIONS: crowdsecurity/appsec-virtual-patching crowdsecurity/appsec-generic-rules crowdsecurity/crs-4.31
+      DISABLE_ONLINE_API: "true"
+    volumes:
+      - crowdsec-config:/etc/crowdsec
+      - crowdsec-data:/var/lib/crowdsec/data
+      - ./crowdsec/appsec.yaml:/etc/crowdsec/acquis.d/gateway.yaml:ro
+      - ./crowdsec/profiles.yaml:/etc/crowdsec/profiles.yaml:ro
+    healthcheck:
+      test: [CMD, cscli, lapi, status]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+      start_period: 45s
+    restart: unless-stopped
+    security_opt: [no-new-privileges:true]
+    mem_limit: 640m
+    cpus: 1.0
+    logging: *logging
+
+  gateway:
+    image: crowdsecurity/openresty:v1.2.5
+    entrypoint: [/usr/local/openresty/bin/openresty]
+    command: [-c, /etc/nginx/gateway.conf, -g, "daemon off;"]
+    user: "${GATEWAY_UID:?set GATEWAY_UID}:${GATEWAY_GID:?set GATEWAY_GID}"
+    ports:
+      - "127.0.0.1:${GATEWAY_TEST_PORT:-8443}:8443"
+    volumes:
+      - ./openresty/nginx.conf:/etc/nginx/gateway.conf:ro
+      - ./openresty/gateway-access.lua:/etc/nginx/gateway-access.lua:ro
+      - ./.runtime/upstream.conf:/etc/nginx/gateway-upstream.conf:ro
+      - ./.runtime/tls.crt:/run/gateway/tls.crt:ro
+      - ./.runtime/tls.key:/run/gateway/tls.key:ro
+      - ./.runtime/bouncer.conf:/run/gateway/bouncer.conf:ro
+    depends_on:
+      crowdsec:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, /usr/local/openresty/bin/openresty, -t, -c, /etc/nginx/gateway.conf]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+    read_only: true
+    tmpfs: ["/tmp:size=64m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 192m
+    cpus: 0.75
+    logging: *logging
+
+volumes:
+  crowdsec-config:
+  crowdsec-data:

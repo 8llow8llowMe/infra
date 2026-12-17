@@ -1,0 +1,8 @@
+source: appsec
+name: gateway-lab
+listen_addr: 0.0.0.0:7422
+appsec_configs:
+  - crowdsecurity/appsec-default
+  - crowdsecurity/crs-4.31
+labels:
+  type: appsec
