@@ -10,6 +10,7 @@ receivers:
         tls:
           cert_file: /run/commerce-metrics/tls.crt
           key_file: /run/commerce-metrics/tls.key
+          client_ca_file: /run/commerce-metrics/ca.crt
           min_version: "1.2"
         auth:
           authenticator: bearertokenauth

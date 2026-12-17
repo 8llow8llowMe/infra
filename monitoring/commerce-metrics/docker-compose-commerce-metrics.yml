@@ -2,6 +2,7 @@ services:
   commerce-metrics-dev:
     image: otel/opentelemetry-collector-contrib:0.145.0
     command: ["--config=/etc/otelcol/config.yml"]
+    user: "${COLLECTOR_UID:?set the collector file owner UID}:${COLLECTOR_GID:?set the collector file owner GID}"
     environment:
       GOMEMLIMIT: 110MiB
     ports:
