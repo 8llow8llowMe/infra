@@ -14,11 +14,11 @@ loki.source.file "nginx" {
 loki.process "nginx" {
   stage.regex {
     source = "filename"
-    expression = `/var/log/nginx/(?P<project>[a-z0-9]+)_(?P<site>api|web)(?P<dev>_dev)?_access\.json\.log$`
+    expression = `/var/log/nginx/(?P<project>[a-z0-9]+)_(?P<site>api|web|admin|storefront)(?P<dev>_dev)?_access\.json\.log$`
   }
   stage.template {
     source = "env"
-    template = "{{ if .dev }}dev{{ else }}prod{{ end }}"
+    template = "{{ if .site }}{{ if .dev }}dev{{ else }}prod{{ end }}{{ end }}"
   }
   stage.json {
     expressions = { time = "time", server_name = "server_name" }
