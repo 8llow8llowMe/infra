@@ -1,0 +1,71 @@
+loki.source.file "nginx" {
+  targets = [{
+    __path__ = "/var/log/nginx/*_access.json.log",
+    host = sys.env("ALLOY_HOST"),
+    job = "nginx",
+  }]
+  file_match {
+    enabled = true
+  }
+  legacy_positions_file = "/var/lib/promtail/positions.yaml"
+  forward_to = [loki.process.nginx.receiver]
+}
+
+loki.process "nginx" {
+  stage.regex {
+    source = "filename"
+    expression = `/var/log/nginx/(?P<project>[a-z0-9]+)_(?P<site>api|web)(?P<dev>_dev)?_access\.json\.log$`
+  }
+  stage.template {
+    source = "env"
+    template = "{{ if .dev }}dev{{ else }}prod{{ end }}"
+  }
+  stage.json {
+    expressions = { time = "time", server_name = "server_name" }
+  }
+  stage.timestamp {
+    source = "time"
+    format = "RFC3339"
+  }
+  stage.labels {
+    values = { project = "", site = "", env = "", server_name = "" }
+  }
+  stage.label_drop {
+    values = ["filename"]
+  }
+  forward_to = [loki.write.central.receiver]
+}
+
+loki.source.file "fail2ban" {
+  targets = [{
+    __path__ = "/var/log/fail2ban/fail2ban.log",
+    host = sys.env("ALLOY_HOST"),
+    job = "fail2ban",
+  }]
+  legacy_positions_file = "/var/lib/promtail/positions.yaml"
+  forward_to = [loki.process.fail2ban.receiver]
+}
+
+loki.process "fail2ban" {
+  stage.regex {
+    expression = `^(?P<time>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2},\d{3}) fail2ban\.\S+\s+\[\d+\]:\s+(?P<level>[A-Z]+)\s+\[(?P<jail>[^\]]+)\]\s+(?P<action>Found|Restore Ban|Ban|Unban|Ignore)\s`
+  }
+  stage.timestamp {
+    source = "time"
+    format = "2006-01-02 15:04:05,000"
+    location = "Asia/Seoul"
+  }
+  stage.labels {
+    values = { jail = "", action = "" }
+  }
+  stage.label_drop {
+    values = ["filename"]
+  }
+  forward_to = [loki.write.central.receiver]
+}
+
+loki.write "central" {
+  endpoint {
+    url = sys.env("LOKI_PUSH_URL")
+  }
+}

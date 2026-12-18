@@ -1,0 +1,5 @@
+/.env
+/docker-data/
+/files-data/
+/promtail-snapshot/
+/__pycache__/

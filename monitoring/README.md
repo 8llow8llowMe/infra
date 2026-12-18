@@ -401,6 +401,10 @@ service-discovery는 Eureka 유지보수 로그를 주기적으로 출력하므�
 
 로그 대시보드의 서비스 선택 목록은 Loki가 아니라 Prometheus `up` 라벨에서 가져옵니다. 따라서 최근 로그가 없는 서비스도 선택할 수 있고, 상단 상태 패널에서 실행 상태와 로그 유입 여부를 구분할 수 있습니다.
 
+## Promtail에서 Grafana Alloy로 이전
+
+[Alloy 로그 수집 가이드](alloy/README.md)에 호스트별 프로필, 기존 Promtail 읽기 위치 인계, Loki에서의 검증과 롤백 순서를 정리했습니다. 운영 배치 현황은 현재 실행 중인 수집기를 기준으로 표기합니다.
+
 ## Commerce Foundry 백엔드 메트릭
 
 Commerce Foundry 개발 백엔드는 앱 Docker 네트워크의 [OTLP 릴레이와 deploy 수집기](commerce-metrics/README.md)를 통해 메트릭을 보냅니다. 두 호스트 사이의 전송은 mTLS와 개발용 Bearer 토큰으로 인증합니다. deploy의 기존 Prometheus와 Grafana가 수집하고, Grafana의 `CommerceFoundry` 폴더에서 **Commerce Foundry (mokoyuri)** 개요와 상세 화면을 조회합니다.

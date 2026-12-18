@@ -1,0 +1,43 @@
+x-alloy: &alloy
+  image: grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74
+  user: "${ALLOY_UID:?set the state owner UID}:${ALLOY_GID:?set the state owner GID}"
+  restart: unless-stopped
+  read_only: true
+  tmpfs: ["/tmp:size=16m,mode=1777"]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  stop_grace_period: 30s
+  network_mode: "${ALLOY_NETWORK_MODE:-bridge}"
+  mem_limit: "${ALLOY_MEM_LIMIT:-256m}"
+  environment:
+    ALLOY_HOST: "${ALLOY_HOST:?set the existing Promtail host label}"
+    ALLOY_PROJECT: "${ALLOY_PROJECT:-}"
+    LOKI_PUSH_URL: "${LOKI_PUSH_URL:?set the private Loki push URL}"
+    GOMEMLIMIT: "${ALLOY_GOMEMLIMIT:-128MiB}"
+    TZ: "${TZ:-Asia/Seoul}"
+  command: ["run", "--storage.path=/var/lib/alloy", "--server.http.listen-addr=127.0.0.1:12345", "--disable-reporting", "/etc/alloy/config.alloy"]
+  logging:
+    driver: json-file
+    options:
+      max-size: 10m
+      max-file: "3"
+
+services:
+  alloy-docker:
+    <<: *alloy
+    profiles: [docker]
+    group_add: ["${DOCKER_SOCKET_GID:-0}"]
+    volumes:
+      - ./docker.alloy:/etc/alloy/config.alloy:ro
+      - ./docker-data:/var/lib/alloy
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+
+  alloy-files:
+    <<: *alloy
+    profiles: [files]
+    volumes:
+      - ./files.alloy:/etc/alloy/config.alloy:ro
+      - ./files-data:/var/lib/alloy
+      - ./promtail-snapshot:/var/lib/promtail:ro
+      - ${NGINX_LOG_DIR:-../../nginx/logs}:/var/log/nginx:ro
+      - ${FAIL2BAN_LOG_DIR:-../../fail2ban/logs}:/var/log/fail2ban:ro
