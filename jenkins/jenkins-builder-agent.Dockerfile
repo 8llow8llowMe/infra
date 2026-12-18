@@ -32,16 +32,24 @@ RUN apt-get update \
  && mkdir -p /usr/libexec/docker/cli-plugins \
  && arch="$(uname -m)" \
  && case "$arch" in \
-      x86_64) buildx_arch="amd64"; compose_arch="x86_64" ;; \
-      aarch64|arm64) buildx_arch="arm64"; compose_arch="aarch64" ;; \
-      armv7l) buildx_arch="arm-v7"; compose_arch="armv7" ;; \
+      x86_64) \
+        buildx_arch="amd64"; compose_arch="x86_64"; \
+        compose_sha256="cf2713394ca63900da5d00e0be12045634cea93a504e1ab2f2ae24eed7f2d359" ;; \
+      aarch64|arm64) \
+        buildx_arch="arm64"; compose_arch="aarch64"; \
+        compose_sha256="e169103deb35aa6633a78eca0a2a0658275d573dd689a33c839c71badfa00cce" ;; \
+      armv7l) \
+        buildx_arch="arm-v7"; compose_arch="armv7"; \
+        compose_sha256="33e4ffe998e3aee4bedeac7d1a4546c8937ecf9d87aa377860efd1591c19245f" ;; \
       *) echo "Unsupported architecture: $arch"; exit 1 ;; \
     esac \
  && curl -fsSL "https://github.com/docker/buildx/releases/download/v0.17.1/buildx-v0.17.1.linux-${buildx_arch}" \
     -o /usr/libexec/docker/cli-plugins/docker-buildx \
- && curl -fsSL "https://github.com/docker/compose/releases/download/v2.30.3/docker-compose-linux-${compose_arch}" \
+ && curl -fsSL "https://github.com/docker/compose/releases/download/v5.8.1/docker-compose-linux-${compose_arch}" \
     -o /usr/libexec/docker/cli-plugins/docker-compose \
+ && echo "$compose_sha256  /usr/libexec/docker/cli-plugins/docker-compose" | sha256sum -c - \
  && chmod +x /usr/libexec/docker/cli-plugins/docker-buildx /usr/libexec/docker/cli-plugins/docker-compose \
+ && docker compose config --help | grep -q -- '--no-env-resolution' \
  && mkdir -p /home/jenkins/.gradle /home/jenkins/.npm /home/jenkins/.local/share/pnpm \
  && chown -R jenkins:jenkins /home/jenkins \
  && rm -rf /var/lib/apt/lists/*

@@ -158,6 +158,30 @@ sh install-jenkins-builder.sh
 docker compose --env-file .env -f docker-compose-jenkins-builder-agent.yml up -d --build
 ```
 
+빌더 이미지의 Compose는 v5.8.1과 아키텍처별 SHA-256으로 고정합니다. 결제 키 검증 테스트는 비어 있는 `DOCKER_CONFIG`로 `docker compose config --no-env-resolution`을 실행하므로, 새 이미지의 시스템 플러그인에서 이 옵션을 사용할 수 있어야 합니다.
+
+빌더 교체 전에 후보 이미지를 Jenkins 사용자로 검사합니다. 진행 중인 빌드가 끝나면 현재 이미지에 롤백용 태그를 붙입니다.
+
+```sh
+builder_id=$(docker compose --env-file .env -f docker-compose-jenkins-builder-agent.yml ps -q jenkins-builder-agent)
+rollback_image="jenkins-builder-agent:rollback-$(date +%Y%m%d%H%M)"
+docker tag "$(docker inspect -f '{{.Image}}' "$builder_id")" "$rollback_image"
+```
+
+교체 후 문제가 생기면 동일 프로젝트와 캐시 볼륨을 사용해 복구합니다.
+
+```sh
+JENKINS_BUILDER_IMAGE="$rollback_image" docker compose --env-file .env \
+  -f docker-compose-jenkins-builder-agent.yml up -d --no-build --pull never jenkins-builder-agent
+```
+
+이전 이미지의 Compose 버전이 오래됐으면 복구한 빌더의 시스템 플러그인과 `--no-env-resolution` 지원을 확인한 뒤 결제 잡을 재개합니다. 기존 컨테이너에 수동으로 적용한 플러그인은 이전 이미지 태그에 포함되지 않습니다.
+
+```sh
+docker run --rm --network none --user jenkins --entrypoint env <후보-이미지> \
+  -i PATH=/usr/local/bin:/usr/bin:/bin DOCKER_CONFIG=/tmp docker compose version
+```
+
 deploy agent:
 
 ```bash
