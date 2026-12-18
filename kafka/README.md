@@ -435,6 +435,8 @@ Commerce Foundry의 dev와 prod는 ollama-01 클러스터를 공유합니다. �
 
 ### 전환 전 준비
 
+공유 클러스터의 호스트 경로, 프로젝트별 권한과 배포 확인 순서는 [platform-events 운영 가이드](./SHARED-CLUSTER.md)를 참고합니다.
+
 1. 기존 외부 리스너 사용처를 확인하고 Kafka 인증 방식과 권한을 각 사용처에 배포할 준비를 합니다. 새 설정은 `192.168.0.10`의 기존 외부 Kafka 포트 세 개를 `SASL_SSL`로 전환합니다. 이전 PLAINTEXT 클라이언트는 전환 이후 연결할 수 없으므로 유지보수 시간과 관련 서비스 헬스체크를 정합니다.
 2. 브로커 접속 주소가 SAN에 포함된 서버 인증서와 PKCS#8 개인키를 발급받아 전체 체인을 포함한 `broker.p12`로 만듭니다. 별도 디렉터리에 `broker.p12`, 그 암호가 든 `broker-password`, 이 레포의 `scram-jaas.conf`를 배치합니다. 브로커 컨테이너 UID/GID 1000이 읽을 수 있도록 소유권을 맞추고 임의 사용자나 컨테이너의 읽기 권한을 제거합니다. 서버 키와 CA 개인키는 애플리케이션 호스트에 전달하지 않습니다.
 3. Kafka `.env`에 `KAFKA_SECURITY_DIR`과 사설 리스너 바인드 IP인 `KAFKA_SECURE_BIND_IP`를 추가합니다. `KAFKA_EXTERNAL_HOST`가 인증서 SAN과 일치해야 합니다. 사설 관리자 네트워크에는 Kafka 브로커, Kafka UI, exporter만 둡니다. 관리 리스너는 Docker의 `isolated` 내부 네트워크 IP에만 바인딩합니다. 이 네트워크 및 Kafka UI·exporter 컨테이너는 신뢰된 관리 경계입니다. Docker 방화벽이 활성화되어야 하고 Kafka UI 로그인 자격증명은 클러스터 관리자만 사용합니다. 관리망에서 다른 서비스에 익명 접근 권한을 주지 않습니다. 익명 관리 계정은 이 네트워크의 내부 리스너와 컨트롤러에 사용됩니다. 브로커에서 게시하는 포트는 인증 리스너 세 개입니다. 별도 Kafka UI와 exporter 호스트 포트는 방화벽으로 관리자와 모니터링 네트워크에 제한합니다. 관리 브리지 기본 서브넷은 `172.31.249.0/24`입니다. 겹치면 세 옥텟을 `KAFKA_PRIVATE_IP_PREFIX`에 지정합니다. Docker Engine 28 이상에서 내부 isolated gateway와 Docker 방화벽을 사용합니다.
