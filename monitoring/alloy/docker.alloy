@@ -1,0 +1,146 @@
+discovery.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+  refresh_interval = "10s"
+}
+
+// Keep the input labels stable across Docker network/port changes. The cursor
+// converter uses the same metadata keys when it seeds Alloy's positions file.
+discovery.relabel "cursor_labels" {
+  targets = discovery.docker.containers.targets
+
+  rule {
+    action = "labelkeep"
+    regex = "__meta_docker_container_(id|name|label_(com_docker_compose_(project|service)|observability_(project|group|service|env|application|deployment)))"
+  }
+}
+
+discovery.relabel "log_labels" {
+  targets = []
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex = "/(.+)"
+    target_label = "container"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_name"]
+    regex = "/(.+)"
+    target_label = "deployment"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    regex = "(.+)-(dev|prod)"
+    replacement = "$1"
+    target_label = "service"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    regex = "(.+)-(dev|prod)"
+    replacement = "$2"
+    target_label = "env"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    regex = "(.+)-(dev|prod)"
+    replacement = "service"
+    target_label = "service_group"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    regex = "(service-discovery|api-gateway)-(dev|prod)"
+    replacement = "cloud"
+    target_label = "service_group"
+  }
+
+  rule {
+    source_labels = ["service"]
+    regex = "(.+)"
+    target_label = "application"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_project"]
+    target_label = "compose_project"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_com_docker_compose_service"]
+    target_label = "compose_service"
+  }
+
+  rule {
+    replacement = sys.env("ALLOY_HOST")
+    target_label = "host"
+  }
+
+  rule {
+    replacement = sys.env("ALLOY_PROJECT")
+    target_label = "project"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_observability_project"]
+    regex = "(.+)"
+    target_label = "project"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_observability_group"]
+    regex = "(.+)"
+    target_label = "service_group"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_observability_service"]
+    regex = "(.+)"
+    target_label = "service"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_observability_env"]
+    regex = "(.+)"
+    target_label = "env"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_observability_application"]
+    regex = "(.+)"
+    target_label = "application"
+  }
+
+  rule {
+    source_labels = ["__meta_docker_container_label_observability_deployment"]
+    regex = "(.+)"
+    target_label = "deployment"
+  }
+
+  rule {
+    source_labels = ["project","service_group"]
+    regex = "(.+);(.+)"
+    replacement = "$1-$2"
+    target_label = "job"
+  }
+}
+
+loki.source.docker "containers" {
+  host = "unix:///var/run/docker.sock"
+  targets = discovery.relabel.cursor_labels.output
+  relabel_rules = discovery.relabel.log_labels.rules
+  forward_to = [loki.process.docker.receiver]
+}
+
+loki.process "docker" {
+  stage.docker {}
+  forward_to = [loki.write.central.receiver]
+}
+
+loki.write "central" {
+  endpoint {
+    url = sys.env("LOKI_PUSH_URL")
+  }
+}
