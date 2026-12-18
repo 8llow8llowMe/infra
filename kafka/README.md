@@ -440,25 +440,34 @@ Commerce Foundry의 dev와 prod는 ollama-01 클러스터를 공유합니다. �
 3. Kafka `.env`에 `KAFKA_SECURITY_DIR`과 사설 리스너 바인드 IP인 `KAFKA_SECURE_BIND_IP`를 추가합니다. `KAFKA_EXTERNAL_HOST`가 인증서 SAN과 일치해야 합니다. 사설 관리자 네트워크에는 Kafka 브로커, Kafka UI, exporter만 둡니다. 관리 리스너는 Docker의 `isolated` 내부 네트워크 IP에만 바인딩합니다. 이 네트워크 및 Kafka UI·exporter 컨테이너는 신뢰된 관리 경계입니다. Docker 방화벽이 활성화되어야 하고 Kafka UI 로그인 자격증명은 클러스터 관리자만 사용합니다. 관리망에서 다른 서비스에 익명 접근 권한을 주지 않습니다. 익명 관리 계정은 이 네트워크의 내부 리스너와 컨트롤러에 사용됩니다. 브로커에서 게시하는 포트는 인증 리스너 세 개입니다. 별도 Kafka UI와 exporter 호스트 포트는 방화벽으로 관리자와 모니터링 네트워크에 제한합니다. 관리 브리지 기본 서브넷은 `172.31.249.0/24`입니다. 겹치면 세 옥텟을 `KAFKA_PRIVATE_IP_PREFIX`에 지정합니다. Docker Engine 28 이상에서 내부 isolated gateway와 Docker 방화벽을 사용합니다.
 4. BossPickSeoul 등 기존 클라이언트는 프로젝트별 SCRAM 사용자에 해당 토픽·그룹 ACL을 부여하고, 기존 그룹 ID를 유지한 채 SASL_SSL 설정 및 인증 후 발행·소비를 검증합니다. 기존 Kafka 프로젝트명, 클러스터 ID, 세 데이터 경로와 권한을 기록하고 복구 가능한 백업을 확보합니다. 다른 프로젝트의 프로듀서와 컨슈머는 각자 인증 계정과 필요한 토픽·그룹 권한을 별도로 마련합니다.
 
+전환 창을 잡기 전에 프로젝트별로 서비스 담당자, 기존 컨슈머 그룹, 신규 SCRAM 계정·토픽 ACL, 신뢰 CA 배포, 정상 요청과 복구 확인 담당을 기록합니다. Commerce Foundry의 auth, product, order, payment, operations, support와 공유 브로커를 쓰는 다른 프로젝트의 준비를 모두 확인합니다. 대표 클라이언트와 관리 도구의 확인이 끝나면 승인된 창에서 다음 절차를 진행합니다.
+
 ### 적용과 검증
 
 기존 클러스터 전환에서는 브로커 3대가 healthy인 상태에서 ollama-01의 로컬 Docker에 접속해 사전 점검합니다.
 운영 환경 파일의 권한을 유지한 별도 후보 파일에 인증 설정을 준비하고, 실행 중인 Compose 프로젝트 이름과 함께 넘깁니다.
 아래 명령은 Compose 설정과 컨테이너 메타데이터를 읽고, 세 브로커의 데이터 경로와 `meta.properties`의
 클러스터·노드 ID를 대조합니다. Compose의 데이터 bind는 경로가 없으면 시작에 실패합니다. Compose와 Docker의 원문 환경값은 출력하지 않습니다.
+OpenSSL 3을 사용하는 후보 검사에서는 관리 브리지의 격리와 SASL_SSL 포트 게시, 브로커 UID/GID의 파일 접근, PKCS12의 키와 인증서 일치, 광고 호스트 SAN, 클라이언트가 신뢰할 CA 체인과 최소 유효 기간을 확인합니다. `--trusted-ca`에는 실제 클라이언트에 배포할 공용 CA PEM을 지정합니다. 원본 환경이나 자격증명 값은 결과에 기록하지 않습니다. Kafka UI·exporter 접근 범위와 실행 중인 관리 브리지의 외부 연결은 호스트에서 따로 확인합니다.
+
 오류 시 원인을 수정한 뒤 재실행합니다.
 
 ```sh
 PROJECT_NAME=$(docker inspect -f '{{ index .Config.Labels "com.docker.compose.project" }}' kafka-1)
 ENV_FILE=/secure/kafka-candidate.env
 COMPOSE_FILE=./docker-compose-kafka.yml
+CA_FILE=/secure/kafka-ca.pem
 python3 ./verify-existing-cluster.py --project-name "$PROJECT_NAME" --env-file "$ENV_FILE" --compose-file "$COMPOSE_FILE"
+python3 ./verify-security-candidate.py --project-name "$PROJECT_NAME" --env-file "$ENV_FILE" \
+  --compose-file "$COMPOSE_FILE" --trusted-ca "$CA_FILE"
 ```
 
 사전 점검 통과 후 인증서와 클라이언트 재배포 준비까지 확인하고, 유지보수 시간에 동일한 Compose 프로젝트와 환경 파일을 사용합니다.
 
 ```sh
 python3 ./verify-existing-cluster.py --project-name "$PROJECT_NAME" --env-file "$ENV_FILE" --compose-file "$COMPOSE_FILE" &&
+  python3 ./verify-security-candidate.py --project-name "$PROJECT_NAME" --env-file "$ENV_FILE" \
+    --compose-file "$COMPOSE_FILE" --trusted-ca "$CA_FILE" &&
   docker compose --project-name "$PROJECT_NAME" --env-file "$ENV_FILE" -f "$COMPOSE_FILE" up -d --wait --wait-timeout 180 &&
   sh provision-commerce-foundry-access.sh kafka-1 /secure/dev.pass /secure/prod.pass &&
   sh apply-commerce-foundry-topics.sh kafka-1 dev /secure/dev-topics.txt
