@@ -1,4 +1,6 @@
-# Promtail 에이전트
+# Promtail 이전 및 복구 참고
+
+신규 설치는 [Alloy 가이드](../alloy/README.md)를 사용합니다. 이전 `install-promtail.sh` 실행 명령도 Alloy를 시작합니다. 이 문서는 기존 Promtail 설정을 확인하거나 복구할 때 참고합니다.
 
 Promtail은 각 서버의 Docker 컨테이너 로그를 Loki로 전송하는 로그 수집 agent입니다.
 
@@ -33,17 +35,17 @@ backend 서버                          monitoring 서버
 
 monitoring 서버 자신의 로그를 수집하는 Promtail은 `docker-compose-promtail.yml`(로그 스택에 포함)이고, 애플리케이션 서버용은 `docker-compose-agent.yml`입니다. 두 파일을 섞어 쓰지 않습니다.
 
-## 실행
+## 애플리케이션 서버 Promtail 복구
+
+[Alloy 가이드](../alloy/README.md)에 따라 Alloy를 먼저 중단합니다. 이전 컨테이너가 보관돼 있다면 같은 컨테이너를 시작해 저장된 위치를 이어갑니다.
 
 ```bash
 # 백엔드 서버에서
 cd monitoring/promtail
-cp .env.agent.example .env.agent
-vi .env.agent
-sh install-promtail.sh
+docker start promtail
 ```
 
-채울 값은 3개입니다.
+이전 Compose에서 사용하던 환경값입니다. 중앙 monitoring이나 storage에서는 해당 호스트에서 백업한 Compose와 환경 파일을 사용합니다.
 
 ```env
 LOKI_PUSH_URL=http://<모니터링서버IP>:3100/loki/api/v1/push

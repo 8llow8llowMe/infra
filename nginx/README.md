@@ -295,7 +295,7 @@ docker exec nginx nginx -s reload
 
 ### 프로젝트별 JSON 접근 로그 (#35)
 
-프로젝트 도메인은 공용 `access.log`(`main`) 와 별도로 **`<project>_<site>[_dev]_access.json.log`** 를 `loki_json` 포맷으로 남깁니다. `site` 는 `api` 또는 `web`, `_dev` 가 없으면 prod 입니다.
+프로젝트 도메인은 공용 `access.log`(`main`) 와 별도로 **`<project>_<site>[_dev]_access.json.log`** 를 `loki_json` 포맷으로 남깁니다. `site`는 `api`, `web`, `admin`, `storefront`입니다. 이 형식으로 확인한 파일은 `_dev`가 있으면 dev, 없으면 prod입니다.
 
 | 파일 | 도메인 |
 | --- | --- |
@@ -307,7 +307,7 @@ docker exec nginx nginx -s reload
 - 필드: `time`(ISO8601) · `server_name` · `scheme` · `remote_addr` · `xff` · `cf_ip` · `method` · `path`(`$uri`) · `protocol` · `status` · `bytes` · `request_time` · `upstream_addr` · `upstream_status` · `upstream_response_time` · `referer` · `ua`
 - **쿼리스트링은 남기지 않습니다.** 혼디가개 API 는 `lat`/`lng` 같은 사용자 위치를 쿼리로 받으므로 중앙 로그(Loki)로 퍼지지 않게 합니다. 공용 `access.log` 는 fail2ban 때문에 지금처럼 `$request` 전체를 남깁니다.
 - **fail2ban 은 `access.log` 만 읽습니다**(#37 부터 `error.log` 는 읽지 않음). 그래서 프로젝트별 파일은 포맷을 바꿔도 필터에 영향이 없고, 반대로 `main` 포맷은 바꾸지 않습니다.
-- storage 의 promtail(`monitoring/promtail/docker-compose-nginx-agent.yml`)이 `*_access.json.log` 를 읽어 Loki 로 보냅니다. 파일명에서 `project` · `site` · `env` 라벨을 뽑으므로 **새 프로젝트 도메인도 이 이름 규칙만 지키면 자동으로 수집됩니다.**
+- storage의 [Alloy 파일 프로필](../monitoring/alloy/README.md)이 `*_access.json.log` 를 읽어 Loki 로 보냅니다. 파일명에서 `project` · `site` · `env` 라벨을 뽑으므로 **새 프로젝트 도메인도 이 이름 규칙만 지키면 자동으로 수집됩니다.**
 - logrotate 가 매일 돌리고 7일 보관합니다. #35 이전의 `*_access.log`(main) 파일은 더 쓰이지 않으며 같은 규칙으로 정리됩니다.
 
 ### 스캐너 경로 444 (#37)

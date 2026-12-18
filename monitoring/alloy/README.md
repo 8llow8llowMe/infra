@@ -29,6 +29,10 @@ docker compose -p alloy-logs -f docker-compose-alloy.yml --profile docker run --
 
 storage에서는 `docker`를 `files`로, `alloy-docker`를 `alloy-files`로 바꿉니다. 운영 경로가 기본값과 다르면 실제 마운트를 확인해 `NGINX_LOG_DIR`, `FAIL2BAN_LOG_DIR`로 입력합니다. 각 호스트는 프로필 하나만 실행합니다.
 
+새 설치는 환경 파일을 준비한 뒤 `sh install-alloy.sh docker` 또는 `sh install-alloy.sh files`로 시작합니다. 중앙 모니터링 호스트는 `monitoring/install-monitoring-logs.sh`를 사용합니다. 이전 `promtail/install-promtail.sh` 명령도 Alloy Docker 프로필을 호출합니다. 실행 중인 Promtail이 있으면 설치가 중단되며 아래 전환 절차를 사용합니다.
+
+파일 프로필은 `<project>_<site>[_dev]_access.json.log`에서 라벨을 읽습니다. `site`는 `api`, `web`, `admin`, `storefront`입니다. 일치하는 파일은 `_dev`가 있으면 `dev`, 없으면 `prod`로 분류합니다. 그 외 파일은 이름으로 환경을 추정하지 않습니다.
+
 ## 첫 전환과 읽기 위치 인계
 
 호스트 한 대씩 교체합니다. 첫 적용은 개발 로그를 수집하는 호스트에서 검증한 후 순차 확장합니다. 전환 시점에 Loki 연결과 백업을 먼저 확인합니다. 아래 예시는 활성 컨테이너 이름이 `promtail`인 배포입니다. 실제 이름이 다르면 바꿉니다.

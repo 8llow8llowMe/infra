@@ -1,6 +1,6 @@
 # 모니터링 운영 가이드
 
-BossPickSeoul과 홈서버 인프라를 관측하기 위한 Grafana, Prometheus, node_exporter, Loki, Promtail IaC 구성입니다.
+BossPickSeoul과 홈서버 인프라를 관측하기 위한 Grafana, Prometheus, node_exporter, Loki, Alloy IaC 구성입니다.
 
 ## 서버별 역할 요약
 
@@ -8,10 +8,10 @@ BossPickSeoul과 홈서버 인프라를 관측하기 위한 Grafana, Prometheus,
 
 | 서버 역할 | 반드시 필요한 구성 | 선택 구성 | 설명 |
 | --- | --- | --- | --- |
-| monitoring 서버 | Grafana, Prometheus, node_exporter | Loki, Promtail | 메트릭 저장/조회와 대시보드 제공 |
-| backend 서버 | node_exporter, Spring Actuator endpoint | Promtail | 호스트 메트릭과 백엔드 앱 메트릭 제공 |
-| frontend 서버 | node_exporter | Promtail | 호스트 메트릭과 Next.js/Nginx 로그 제공 |
-| DB/Redis 서버 | node_exporter | Promtail | DB/Redis 서버 리소스 관측, 로그 중앙화는 선택 |
+| monitoring 서버 | Grafana, Prometheus, node_exporter | Loki, Alloy | 메트릭 저장/조회와 대시보드 제공 |
+| backend 서버 | node_exporter, Spring Actuator endpoint | Alloy | 호스트 메트릭과 백엔드 앱 메트릭 제공 |
+| frontend 서버 | node_exporter | Alloy | 호스트 메트릭과 Next.js/Nginx 로그 제공 |
+| DB/Redis 서버 | node_exporter | Alloy | DB/Redis 서버 리소스 관측, 로그 중앙화는 선택 |
 
 ## 구성요소 설명
 
@@ -23,7 +23,7 @@ BossPickSeoul과 홈서버 인프라를 관측하기 위한 Grafana, Prometheus,
 | Prometheus | 필수 | Spring Actuator와 node_exporter 메트릭을 주기적으로 scrape하고 저장 |
 | node_exporter | 필수 | monitoring 서버 자신의 CPU/RAM/DISK/네트워크 메트릭 노출 |
 | Loki | 선택 | 여러 서버의 Docker 로그를 중앙 저장 |
-| Promtail | 선택 | monitoring 서버에서 발생한 Docker 로그를 Loki로 전송 |
+| Alloy | 선택 | monitoring 서버에서 발생한 Docker 로그를 Loki로 전송 |
 
 ### 각 애플리케이션 서버에 있어야 하는 것
 
@@ -31,7 +31,7 @@ BossPickSeoul과 홈서버 인프라를 관측하기 위한 Grafana, Prometheus,
 | --- | --- | --- |
 | 호스트 CPU/RAM/DISK 수집 | node_exporter | Prometheus가 `서버IP:9100/metrics`를 scrape |
 | Spring Boot 앱 메트릭 수집 | Actuator `/actuator/prometheus` | Prometheus가 앱 포트의 prometheus endpoint를 scrape |
-| Docker 로그 수집 | Promtail | Docker 로그를 Loki push API로 전송 |
+| Docker 로그 수집 | Alloy | Docker 로그를 Loki push API로 전송 |
 
 즉, **모든 서버의 CPU/RAM/DISK를 보고 싶으면 모든 서버에 node_exporter를 실행해야 합니다.**
 
@@ -45,13 +45,13 @@ BossPickSeoul과 홈서버 인프라를 관측하기 위한 Grafana, Prometheus,
 | Prometheus | monitoring 서버 | 각 서버와 앱의 metrics를 가져오는 중앙 수집기 |
 | Loki | monitoring 서버 | 여러 서버의 logs를 저장하는 중앙 저장소 |
 | node_exporter | 관측할 모든 서버 | 해당 서버의 CPU/RAM/DISK metrics를 노출 |
-| Promtail | 로그를 수집할 모든 서버 | 해당 서버의 Docker logs를 Loki로 전송 |
+| Alloy | 로그를 수집할 모든 서버 | 해당 서버의 Docker logs를 Loki로 전송 |
 
-즉, **Promtail은 로그가 발생하는 서버마다 하나씩 실행하고, Loki는 중앙 monitoring 서버에 하나만 실행합니다.**
+즉, **Alloy는 로그가 발생하는 서버마다 하나씩 실행하고, Loki는 중앙 monitoring 서버에 하나만 실행합니다.**
 
 ```text
 metrics: Prometheus가 각 서버의 node_exporter/Actuator를 가져옵니다.
-logs: 각 서버의 Promtail이 중앙 Loki로 보냅니다.
+logs: 각 서버의 Alloy가 중앙 Loki로 보냅니다.
 view: Grafana가 Prometheus와 Loki를 보여줍니다.
 ```
 
@@ -60,17 +60,17 @@ view: Grafana가 Prometheus와 Loki를 보여줍니다.
 ```text
 backend/frontend/db host
   node_exporter ────────────────┐
-  promtail ────────────────┐    │
+  alloy ────────────────┐    │
                              │    │
 deploy monitoring server     │    │
   grafana <──────────────────┘    │
   prometheus <────────────────────┘
   loki
   node_exporter
-  promtail
+  alloy
 ```
 
-deploy 서버가 Raspberry Pi 5 2GB라면 `Grafana + Prometheus + node_exporter`를 기본으로 켜고, `Loki + Promtail`은 로그 대시보드가 필요할 때부터 켜는 것을 권장합니다.
+deploy 서버가 Raspberry Pi 5 2GB라면 `Grafana + Prometheus + node_exporter`를 기본으로 켜고, `Loki + Alloy`은 로그 대시보드가 필요할 때부터 켜는 것을 권장합니다.
 
 ### deploy(.14) 자원 기준 (2026-10-12 실측)
 
@@ -78,7 +78,7 @@ deploy 서버가 Raspberry Pi 5 2GB라면 `Grafana + Prometheus + node_exporter`
 
 - 컨테이너마다 `mem_limit` 를 겁니다 (합계 1.6Gi, `.env` 의 `*_MEM_LIMIT`). 한 컨테이너가 폭주해도 나머지가 남게 하려는 것입니다.
 - Loki 는 `max_query_parallelism` · `querier.max_concurrent` 를 낮춰 둡니다. 2GB 호스트에서 메모리가 튀는 건 수집보다 넓은 범위 LogQL 쿼리입니다.
-- **available 이 500Mi 아래로 지속되면** 모니터링 스택을 `backend-1`(`.13`, 7.7Gi)로 옮기는 것을 다시 검토합니다. 설정은 모두 이 레포에 있어 옮길 때 바뀌는 것은 `nginx/conf.d/grafana.conf` upstream 과 각 서버 promtail 의 `LOKI_PUSH_URL` 입니다.
+- **available 이 500Mi 아래로 지속되면** 모니터링 스택을 `backend-1`(`.13`, 7.7Gi)로 옮기는 것을 다시 검토합니다. 설정은 모두 이 레포에 있어 옮길 때 바뀌는 것은 `nginx/conf.d/grafana.conf` upstream 과 각 서버 Alloy의 `LOKI_PUSH_URL` 입니다.
 
 ### deploy 서버의 `~/infra` 는 git 체크아웃이 아닙니다 (2026-10-12 확인)
 
@@ -86,7 +86,7 @@ deploy 서버가 Raspberry Pi 5 2GB라면 `Grafana + Prometheus + node_exporter`
 
 ```bash
 # 작업 PC (레포 루트)에서
-tar czf - --exclude='.env' --exclude='*-data' --exclude='promtail/data' monitoring   | ssh deploy 'cd ~/infra && tar czf ~/monitoring-backup-$(date +%Y%m%d%H%M).tgz --exclude="*-data" monitoring && tar xzf -'
+tar czf - --exclude='.env' --exclude='*-data' --exclude='promtail/data' --exclude='promtail-snapshot' monitoring   | ssh deploy 'cd ~/infra && tar czf ~/monitoring-backup-$(date +%Y%m%d%H%M).tgz --exclude="*-data" monitoring && tar xzf -'
 ```
 
 ## 파일/폴더 구조
@@ -130,9 +130,10 @@ monitoring/
 | `grafana/docker-compose-grafana.yml` | monitoring 서버 | Grafana |
 | `node-exporter/docker-compose-node-exporter.yml` | monitoring 서버 | monitoring 서버 node_exporter |
 | `loki/docker-compose-loki.yml` | monitoring 서버 | Loki |
-| `promtail/docker-compose-promtail.yml` | monitoring 서버 | monitoring 서버 Promtail |
+| `alloy/docker-compose-alloy.yml` | 로그 수집 호스트 | Alloy Docker 또는 파일 로그 수집 |
+| `promtail/docker-compose-promtail.yml` | monitoring 서버 | 이전 Promtail 복구용 |
 | `node-exporter/docker-compose-agent.yml` | 애플리케이션 서버 | node_exporter만 실행 |
-| `promtail/docker-compose-agent.yml` | 애플리케이션 서버 | Promtail만 실행 |
+| `promtail/docker-compose-agent.yml` | 애플리케이션 서버 | 이전 Promtail 복구용 |
 
 ## monitoring 서버 실행 순서
 
@@ -153,10 +154,10 @@ vi .env
 | `PROMETHEUS_RETENTION_TIME` | Prometheus 데이터 보관 기간 |
 | `PROMETHEUS_RETENTION_SIZE` | Prometheus 데이터 최대 크기 |
 | `LOKI_RETENTION_PERIOD` | Loki 로그 보관 기간 |
-| `*_MEM_LIMIT` | 컨테이너 메모리 상한. 비우면 compose 기본값(prometheus 640m, grafana 320m, loki 384m, promtail 192m, node-exporter 64m) |
-| `MONITORING_PROMTAIL_LOKI_PUSH_URL` | monitoring 서버 Promtail이 로그를 보낼 Loki push URL |
-| `MONITORING_PROMTAIL_HOSTNAME` | monitoring 서버 로그에 붙일 host 라벨 |
-| `MONITORING_PROMTAIL_PROJECT` | monitoring 서버 로그에 붙일 project 라벨 |
+| `*_MEM_LIMIT` | 컨테이너 메모리 상한. 비우면 compose 기본값(prometheus 640m, grafana 320m, loki 384m, node-exporter 64m) |
+| `MONITORING_PROMTAIL_LOKI_PUSH_URL` | 이전 Promtail 복구용 Loki push URL |
+| `MONITORING_PROMTAIL_HOSTNAME` | 이전 Promtail 복구용 host 라벨 |
+| `MONITORING_PROMTAIL_PROJECT` | 이전 Promtail 복구용 project 라벨 |
 
 ### 2. 기본 스택 실행
 
@@ -182,37 +183,18 @@ docker compose --project-directory . --env-file .env \
 | Prometheus | `9090 -> 9090` | 메트릭 수집/저장 |
 | node_exporter | `9100 -> 9100` | monitoring 서버 host metric |
 
-### 3. Loki/Promtail 로그 스택 실행
+### 3. Loki와 Alloy 시작
 
-로그까지 중앙화할 때만 실행합니다.
+중앙 모니터링 호스트의 `.env`와 `alloy/.env`를 채웁니다. Alloy에는 `ALLOY_NETWORK_MODE=8llow8llowme-net`와 `LOKI_PUSH_URL=http://loki:3100/loki/api/v1/push`를 지정합니다. 기존 Promtail을 실행 중이면 [전환 가이드](alloy/README.md)로 읽기 위치를 인계합니다.
 
-```bash
+```sh
 sh install-monitoring-logs.sh
 ```
 
-직접 실행하려면:
+Loki는 기존 3100 포트를 사용합니다. Alloy의 관리 포트는 서버에 게시하지 않습니다. 수집기만 중지하려면 `monitoring/`에서 실행합니다.
 
-```bash
-docker compose --project-directory . --env-file .env \
-  -f loki/docker-compose-loki.yml \
-  -f promtail/docker-compose-promtail.yml \
-  up -d
-```
-
-로그 스택에 포함되는 서비스:
-
-| 서비스 | 포트 | 설명 |
-| --- | --- | --- |
-| Loki | `3100 -> 3100` | 로그 저장소 |
-| Promtail | 내부 전송 | monitoring 서버의 Docker 로그를 Loki로 전송 |
-
-Loki/Promtail만 중지:
-
-```bash
-docker compose --project-directory . --env-file .env \
-  -f loki/docker-compose-loki.yml \
-  -f promtail/docker-compose-promtail.yml \
-  stop loki promtail
+```sh
+docker compose -p alloy-logs -f alloy/docker-compose-alloy.yml --profile docker stop alloy-docker
 ```
 
 ## 애플리케이션 서버에서 node_exporter만 실행
@@ -244,46 +226,18 @@ docker exec prometheus promtool check config /etc/prometheus/prometheus.yml
 curl -X POST http://localhost:9090/-/reload
 ```
 
-## 애플리케이션 서버에서 Promtail만 실행
+## 애플리케이션 서버의 Alloy 로그 수집
 
-Docker 컨테이너 로그를 Loki로 보내고 싶은 서버에서 실행합니다.
+로그가 발생하는 각 Docker 호스트에서 [Alloy 사전 설정](alloy/README.md)을 채우고 실행합니다.
 
-**Grafana(monitoring 서버)와 백엔드 서버가 분리되어 있어도 로그는 백엔드 서버에 Promtail을 띄워야 합니다.** Loki는 push 방식이라 원격 서버의 로그를 스스로 읽어올 수 없습니다. 반면 백엔드 앱 메트릭은 Prometheus가 pull로 가져가므로 agent가 필요 없습니다.
-
-```bash
-# 백엔드 서버에서
-cd monitoring/promtail
-cp .env.agent.example .env.agent
-vi .env.agent
-sh install-promtail.sh
+```sh
+cd monitoring/alloy
+sh install-alloy.sh docker
 ```
 
-중요 환경변수:
+Nginx·Fail2Ban 파일을 읽는 storage는 `files` 프로필을 실행합니다. 중앙 Loki의 사설 push 주소와 기존 `host`·`project` 라벨을 사용합니다.
 
-```env
-LOKI_PUSH_URL=http://192.168.0.14:3100/loki/api/v1/push
-PROMTAIL_HOSTNAME=backend-1
-PROMTAIL_PROJECT=bosspickseoul
-```
-
-| 변수 | 설명 |
-| --- | --- |
-| `LOKI_PUSH_URL` | monitoring 서버의 Loki push API |
-| `PROMTAIL_HOSTNAME` | 로그가 발생한 서버명. 서버마다 다른 값을 넣어야 Grafana에서 구분됩니다 |
-| `PROMTAIL_PROJECT` | Loki/Grafana에서 필터링할 프로젝트명 |
-
-선행 조건 2가지를 확인합니다.
-
-```bash
-# 1. 백엔드 서버에서 monitoring 서버 3100 도달 확인
-curl http://192.168.0.14:3100/ready
-```
-
-2. Loki push API에는 인증이 없으므로 **사설망 주소를 사용하고 공개망에 노출하지 않습니다.** 불가피하면 Nginx basic auth + HTTPS로 감쌉니다.
-
-Promtail은 Docker socket을 읽어 컨테이너를 자동 탐색하므로 서비스를 새로 띄워도 설정을 고칠 필요가 없습니다. 라벨 구성 규칙, LogQL 쿼리 예시, 로그가 보이지 않을 때의 진단 순서는 `promtail/README.md`에 정리했습니다.
-
-## 애플리케이션 서버에서 node_exporter + Promtail 같이 실행
+## 애플리케이션 서버에서 node_exporter와 Alloy 같이 실행
 
 두 agent를 모두 켤 때도 각 폴더에서 하나씩 실행하는 방식을 권장합니다. 실행 위치가 분리되어 있어 어떤 agent를 설정하는지 명확합니다.
 
@@ -293,10 +247,10 @@ cp .env.agent.example .env.agent
 vi .env.agent
 sh install-node-exporter.sh
 
-cd ../promtail
-cp .env.agent.example .env.agent
-vi .env.agent
-sh install-promtail.sh
+cd ../alloy
+cp .env.example .env
+vi .env
+sh install-alloy.sh docker
 ```
 
 ## BossPickSeoul 백엔드 메트릭 수집
@@ -397,13 +351,13 @@ Prometheus와 Loki는 서로 다른 사실을 보여줍니다.
 - Prometheus `up=1`: Actuator scrape가 성공해 서비스 프로세스를 관측할 수 있음
 - Loki 로그 존재: 선택한 시간 범위에 컨테이너가 stdout/stderr 로그를 실제로 출력함
 
-service-discovery는 Eureka 유지보수 로그를 주기적으로 출력하므로 요청이 없어도 계속 보입니다. 반면 일반 API 서비스는 최근 요청이나 이벤트가 없으면 로그가 없을 수 있습니다. `JVM 상세`에서 서비스가 보이는데 `백엔드 로그`에만 없다면 `grafana/README.md`의 backend-1 로그 진단 절차로 최근 로그 수, Docker 라벨, Promtail 오류 순서로 확인합니다.
+service-discovery는 Eureka 유지보수 로그를 주기적으로 출력하므로 요청이 없어도 계속 보입니다. 반면 일반 API 서비스는 최근 요청이나 이벤트가 없으면 로그가 없을 수 있습니다. `JVM 상세`에서 서비스가 보이는데 `백엔드 로그`에만 없다면 `grafana/README.md`의 backend-1 로그 진단 절차로 최근 로그 수, Docker 라벨, Alloy 오류 순서로 확인합니다.
 
 로그 대시보드의 서비스 선택 목록은 Loki가 아니라 Prometheus `up` 라벨에서 가져옵니다. 따라서 최근 로그가 없는 서비스도 선택할 수 있고, 상단 상태 패널에서 실행 상태와 로그 유입 여부를 구분할 수 있습니다.
 
 ## Promtail에서 Grafana Alloy로 이전
 
-[Alloy 로그 수집 가이드](alloy/README.md)에 호스트별 프로필, 기존 Promtail 읽기 위치 인계, Loki에서의 검증과 롤백 순서를 정리했습니다. 운영 배치 현황은 현재 실행 중인 수집기를 기준으로 표기합니다.
+[Alloy 로그 수집 가이드](alloy/README.md)에 호스트별 프로필, 기존 Promtail 읽기 위치 인계, Loki에서의 검증과 롤백 순서를 정리했습니다. 2026-12-18 기준 deploy·backend-1·backend-server·main-server·ollama-01은 Docker 프로필, storage는 Nginx·Fail2Ban 파일 프로필을 실행합니다. 이전 Promtail Compose와 위치 파일은 복구용입니다.
 
 ## Commerce Foundry 백엔드 메트릭
 
@@ -423,13 +377,13 @@ Commerce Foundry 개발 백엔드는 앱 Docker 네트워크의 [OTLP 릴레이�
 ## 운영 기준
 
 - 모든 서버의 host metric을 보려면 모든 서버에 node_exporter를 둡니다.
-- 모든 서버의 Docker 로그를 보려면 모든 서버에 Promtail을 둡니다.
+- Docker 로그는 필요한 호스트의 Alloy에서 수집합니다.
 - Prometheus scrape interval은 30초로 시작합니다.
 - Prometheus retention은 `15d`, `8GB`로 시작하되 라즈베리파이 메모리/디스크 상태를 보고 줄입니다.
 - Loki retention은 `72h`로 시작합니다.
 - Grafana와 Prometheus는 공개망에 직접 노출하지 말고 Nginx 인증, VPN, 내부망으로 보호합니다.
 - Loki push API(3100)에는 인증이 없습니다. agent와 Loki 사이는 사설망 통신으로 유지합니다.
-- Promtail은 2026-02-28로 지원이 종료되었습니다. 신규 서버는 Grafana Alloy 전환을 검토합니다. (`promtail/README.md` 참고)
+- 신규 로그 수집기는 Alloy로 설치합니다. 기존 Promtail 설정은 이전 및 복구용으로 보관합니다.
 
 ## 빠른 점검
 
@@ -460,5 +414,5 @@ curl http://localhost:3100/ready
 디스크 사용량:
 
 ```bash
-du -sh prometheus-data grafana-data loki-data promtail-data promtail/data
+du -sh prometheus-data grafana-data loki-data alloy/*-data
 ```

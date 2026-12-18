@@ -1,41 +1,30 @@
 #!/usr/bin/env sh
-# monitoring 서버에서 Loki와 Promtail 로그 중앙화 스택을 시작합니다.
-
+# monitoring 서버의 Loki와 Alloy를 시작합니다.
 set -eu
+
+cd "$(dirname "$0")"
+umask 077
 
 if [ ! -f ./.env ]; then
   cp ./.env.example ./.env
-  echo ".env.example을 복사해 .env를 생성했습니다. 필요한 값을 확인한 뒤 다시 실행하세요."
+  echo ".env를 생성했습니다. Loki 설정을 확인한 뒤 다시 실행하세요."
+  exit 1
 fi
 
-mkdir -p \
-  ./loki-data \
-  ./promtail-data \
-  ./loki \
-  ./promtail
+# 신규 설정 누락이나 가동 중인 Promtail이 있으면 Loki를 변경하기 전에 중단합니다.
+sh ./alloy/install-alloy.sh docker --check
 
-# Loki는 컨테이너 내부에서 UID 10001로 실행되므로 쓰기 권한을 맞춥니다.
+mkdir -p ./loki-data
+# Loki는 컨테이너 내부에서 UID 10001로 실행됩니다.
 if [ "$(id -u)" -eq 0 ]; then
   chown -R 10001:10001 ./loki-data
 elif command -v sudo >/dev/null 2>&1; then
   sudo chown -R 10001:10001 ./loki-data
 else
-  echo "sudo가 없어 loki-data 소유권을 자동으로 변경하지 못했습니다."
-  echo "권한 오류가 나면 다음 명령을 직접 실행하세요."
-  echo "  sudo chown -R 10001:10001 loki-data"
+  echo "Loki 데이터 쓰기 권한이 없으면 sudo chown -R 10001:10001 loki-data를 실행하세요."
 fi
 
 docker compose --project-directory . --env-file .env \
-  -f loki/docker-compose-loki.yml \
-  -f promtail/docker-compose-promtail.yml \
-  up -d loki promtail
-
-echo ""
-echo "로그 중앙화 스택이 시작되었습니다."
-echo "Loki:     http://localhost:3100"
-echo "Promtail: monitoring 서버 Docker 로그를 Loki로 전송합니다."
-echo ""
-echo "상태 확인:"
-echo "  docker logs -f loki"
-echo "  docker logs -f promtail"
-echo "  curl http://localhost:3100/ready"
+  -f loki/docker-compose-loki.yml up -d loki
+sh ./alloy/install-alloy.sh docker
+echo "Loki와 Alloy를 시작했습니다. Loki에서 실제 Docker 로그 수신을 확인하세요."

@@ -10,7 +10,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - **레포가 항상 정본은 아닙니다.** 서버에서 먼저 고친 설정이 레포보다 앞선 적이 있습니다(`dev.bosspickseoul.conf`). 호스트에 반영하기 전에 서버 판과 기능 diff를 보고, `git pull` 전에 `git status`로 호스트별 의도된 차이(루트 README 2절 "호스트의 `~/infra`" 표)를 확인합니다.
 - `install-*.sh`는 `.env`가 없을 때만 `.env.example`을 복사합니다. 그래서 `.env.example`에 변수를 추가해도 이미 운영 중인 호스트의 `.env`에는 반영되지 않습니다. 새 변수를 추가하면 컴포넌트 README의 환경변수 표를 갱신하고, PR에 호스트 `.env` 수동 병합 절차를 적습니다.
 - 작업용 Windows PC에는 Docker와 호스트 `.env`가 없습니다. 로컬에서는 YAML 파싱, `bash -n`, `git diff --check`까지만 확인할 수 있습니다. `docker compose ... config -q`와 `docker exec nginx nginx -t`는 대상 호스트에서 실행하고, 실행하지 못한 검증은 PR에 그대로 적습니다.
-- monitoring 서버용 compose는 `monitoring/` 루트에서 `--project-directory .`와 함께 실행합니다. 애플리케이션 서버용 agent compose(`node-exporter/`, `promtail/`의 `docker-compose-agent.yml`)는 각 폴더에서 `.env.agent`로 실행합니다.
+- monitoring 서버용 compose는 `monitoring/` 루트에서 `--project-directory .`와 함께 실행합니다. 애플리케이션 서버용 node_exporter는 `.env.agent`, Alloy는 `monitoring/alloy/.env`로 실행합니다. Alloy 설치와 Promtail 복구는 [로그 수집 가이드](monitoring/alloy/README.md)를 따릅니다.
 
 ## 큰 구조
 
