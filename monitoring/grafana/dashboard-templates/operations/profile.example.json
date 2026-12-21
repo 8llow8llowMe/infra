@@ -1,0 +1,15 @@
+{
+  "uid": "example-operations",
+  "title": "Example 운영 현황",
+  "prometheus_uid": "prometheus",
+  "host_label": "instance",
+  "node_jobs": ["node"],
+  "scrape_jobs": ["node", "example-service"],
+  "dashboard_groups": [
+    {"title": "서버 상세", "tags": ["infra"]},
+    {"title": "Example 상세", "tags": ["example"]}
+  ],
+  "tool_links": [
+    {"title": "서비스 관리 화면", "url": "https://console.example.com/"}
+  ]
+}
