@@ -2,6 +2,8 @@
 
 OpenResty와 공식 CrowdSec Bouncer를 사용하는 격리 검증 환경이다. 기존 인그레스·대용량 업로드 설계 및 운영 전환 조건은 [아키텍처](docs/architecture.md)에 있다.
 
+운영 B 단계의 상태, 도메인별 확인과 복구 순서는 [인그레스 전환 체크리스트](docs/ingress-cutover-checklist.md)를 따른다.
+
 ## 배치와 실행
 
 - backend-1에서만 초기 검증을 수행한다. Compose 프로젝트는 `infra-security-gateway-lab`이고, 호스트의 `127.0.0.1:8443`에서만 접속한다. CrowdSec LAPI와 AppSec는 프로젝트 네트워크에서 사용한다.
