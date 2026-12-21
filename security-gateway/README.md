@@ -50,10 +50,15 @@ backend-1은 ARM64 4코어이며 사전 조사에서 가용 메모리 약 2.3 Gi
 격리 프로젝트에만 임시 MinIO를 추가한다. 운영 컨테이너의 이미지와 같은 ARM64 이미지를 로컬 이미지 ID로 확인하는 방식이며, 테스트는 운영 버킷에 연결하지 않는다. 호스트에 Python과 Boto3가 필요하다. 서비스 포트 8444와 MinIO 제어 포트 19090은 호스트 루프백에 한정된다.
 
 ```sh
-bash scripts/run-multipart-test.sh '<확인한 로컬 MinIO 이미지 ID>'
+GATEWAY_FIXTURE_BROWSER_ORIGIN=https://admin.gateway.test \
+  bash scripts/run-multipart-test.sh '<확인한 로컬 MinIO 이미지 ID>'
 ```
 
-호출부는 Boto3로 짧은 UploadPart URL을 발급한다. Nginx는 고정 테스트 버킷·키 형식과 PUT, 쿼리 형태 및 32 MiB를 제한하고 IP 차단을 유지한다. 이 리스너는 바이너리 본문을 AppSec에 보내지 않는다. 오류 로그에서 서명된 URL이 노출되는 것을 막고, 일반 액세스 로그에 상태 및 시간을 남긴다. 결과는 격리 MinIO에서 원장·part·총 크기를 검사한다. 성공하면 합성 객체와 버킷을 삭제하고 테스트 리스너와 MinIO 컨테이너를 내린다.
+호출부는 Boto3로 길이와 SHA-256을 포함한 UploadPart URL을 발급한다. 게이트웨이는 테스트 버킷과 기존 합성 키, 앱이 사용하는 `quarantine/<UUID>` 경로에서 PUT과 사전 요청만 받는다. 쿼리 형태와 32 MiB 상한을 검사하고 CrowdSec IP 차단을 유지한다. 이 리스너의 바이너리 본문은 AppSec에 전달하지 않는다. 로그에는 서명 URL을 남기지 않는다.
+
+`GATEWAY_FIXTURE_BROWSER_ORIGIN`에는 경로 없는 HTTPS Origin 하나를 지정한다. 기본값은 `https://admin.gateway.test`다. 게이트웨이는 이 Origin의 PUT 사전 요청에 응답하고 PUT 응답에서 `ETag`를 노출한다. Origin에 따른 응답은 `Vary: Origin`을 사용하고 쿠키 권한은 허용하지 않는다. 요청의 업로드 권한은 MinIO가 SigV4 서명으로 확인한다. [브라우저 CORS 규칙](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS) · [S3 UploadPart](https://docs.aws.amazon.com/AmazonS3/latest/API/API_UploadPart.html)
+
+검증기는 허용·비허용 Origin의 사전 요청, 실제 PUT 응답 헤더, 원격 조각의 번호·ETag·체크섬과 조립 크기를 확인한다. TLS는 실습 인증서를 신뢰하도록 지정한다. 실행마다 새 테스트 볼륨을 만든다. 기본 lab 리스너를 복구한 뒤 성공한 실행의 테스트 볼륨과 임시 MinIO를 제거한다. 실패한 실행의 볼륨 이름은 `.runtime/minio/volume`에서 확인할 수 있다. 개발 적용 단계에서는 전용 버킷과 Vault 설정, 게이트웨이 TLS 및 CORS를 연결한 뒤 실제 어드민 브라우저와 파일로 재검증한다.
 
 ## 실측 기록
 
@@ -74,3 +79,12 @@ bash scripts/run-multipart-test.sh '<확인한 로컬 MinIO 이미지 ID>'
 같은 part의 중단 후 재전송, 서명된 길이 변경, 크기 초과, 만료, 다른 키·유효하지 않은 part 번호, 익명 조회 거부를 검증했다. 실제 이미지·영상 디코딩 시험은 별도다. 운영 MinIO와 동일한 이미지에 Boto3 1.37.9를 사용해 시험했다. 테스트 게이트웨이 로그에서 서명 쿼리 문자열을 확인하는 검사도 통과했다.
 
 기존 storage의 Nginx·MinIO·Certbot이 계속 실행 중이었고 backend-1의 Commerce Foundry 컨테이너 11개가 healthy였다. .14의 Prometheus·Grafana·Loki 헬스가 모두 응답했다. 다른 LAN 호스트에서 8443·8444·19090 포트로 접근할 수 없음을 확인했다.
+
+2026-12-21에 같은 ARM64 MinIO 이미지의 별도 테스트 볼륨에서 앱의 UUID 키 형식, 길이·SHA-256 서명, 브라우저 사전 요청과 PUT 응답의 ETag 노출을 확인했다. 허용 Origin의 PUT 사전 요청은 204, 허용되지 않은 Origin과 POST 사전 요청은 403이었다. 서명 URL은 게이트웨이 로그 검사에서 발견되지 않았다.
+
+| 앱 키 경로의 합성 전송 | 조각 수 | PUT 합계 | 전송량 |
+| --- | ---: | ---: | ---: |
+| 800 MiB | 25 | 11.44초 | 69.92 MiB/s |
+| 1 GiB | 32 | 13.90초 | 73.66 MiB/s |
+
+두 크기 모두 중단한 조각을 재전송한 뒤 조각별 체크섬과 전체 길이를 대조하고 조립했다. 사전 요청과 응답 헤더는 TLS를 검증하는 HTTP 클라이언트에서 확인했다. 실제 어드민 브라우저 연동과 정상 미디어 전송은 개발 활성화 단계에서 확인한다.

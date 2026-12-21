@@ -5,6 +5,7 @@ services:
       - "127.0.0.1:8444:8444"
     volumes:
       - ./openresty/multipart-test.conf:/etc/nginx/gateway-part.conf:ro
+      - ./.runtime/multipart-test-origin.conf:/run/gateway/multipart-test-origin.conf:ro
   fixture-minio:
     image: "${GATEWAY_FIXTURE_MINIO_IMAGE:?set an exact local MinIO image reference}"
     pull_policy: never
@@ -28,3 +29,4 @@ services:
         max-file: "2"
 volumes:
   fixture-data:
+    name: "${GATEWAY_FIXTURE_VOLUME:?set a fresh fixture volume name}"
