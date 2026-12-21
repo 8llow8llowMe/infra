@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Send synthetic bytes to the localhost-only Compose fixture."""
+from base64 import b64encode
+from hashlib import sha256
 import math
+from os import environ
 from pathlib import Path
 import re
 import subprocess
@@ -19,6 +22,7 @@ MIB = 1024 * 1024
 PART_BYTES = 32 * MIB
 BUCKET = "gateway-quarantine"
 ORIGIN = "https://gateway.test:8444"
+BROWSER_ORIGIN = environ.get("GATEWAY_FIXTURE_BROWSER_ORIGIN", "https://admin.gateway.test")
 CONTROL = "http://127.0.0.1:19090"
 BASIC = dict(region_name="us-east-1", config=Config(
     signature_version="s3v4", s3={"addressing_style": "path"},
@@ -39,7 +43,7 @@ def wait_for_fixture():
     raise RuntimeError("Fixture MinIO did not become healthy")
 
 
-def send(url, path=None, method="PUT", interrupt=False):
+def send(url, path=None, method="PUT", interrupt=False, headers=()):
     command = ["curl", "--silent", "--show-error", "--cacert", TLS,
                "--resolve", "gateway.test:8444:127.0.0.1", "--request", method,
                "--dump-header", "-", "--output", "/dev/null", "--config", "-"]
@@ -49,15 +53,23 @@ def send(url, path=None, method="PUT", interrupt=False):
         command += ["--max-time", "45"]
     if path is not None:
         command += ["--upload-file", str(path)]
+    for header in headers:
+        command += ["--header", header]
     result = subprocess.run(command, input=f'url = "{url}"\n',
                             capture_output=True, text=True, timeout=50)
     codes = re.findall(r"^HTTP/\S+\s+(\d+)", result.stdout, flags=re.M)
     status = int(codes[-1]) if codes else 0
-    etag = next((line.split(":", 1)[1].strip()
-                 for line in result.stdout.splitlines() if line.lower().startswith("etag:")), None)
+    response = {}
+    for line in result.stdout.splitlines():
+        if line.startswith("HTTP/"):
+            response.clear()
+        elif ":" in line:
+            name, value = line.split(":", 1)
+            name, value = name.lower(), value.strip()
+            response[name] = ", ".join((response[name], value)) if name in response else value
     if interrupt:
         assert result.returncode == 28 and status in (0, 100), "Interrupted request unexpectedly completed"
-    return status, etag
+    return status, response
 
 
 def create_file(root, name, size):
@@ -67,54 +79,88 @@ def create_file(root, name, size):
     return path
 
 
-def sign(client, key, upload_id, number, size, expiry=120):
+def checksum(path):
+    digest = sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(MIB), b""):
+            digest.update(block)
+    return b64encode(digest.digest()).decode("ascii")
+
+
+def sign(client, key, upload_id, number, size, sha256, expiry=120):
     url = client.generate_presigned_url("upload_part", Params={
         "Bucket": BUCKET, "Key": key, "UploadId": upload_id, "PartNumber": number,
-        "ContentLength": size,
+        "ContentLength": size, "ChecksumSHA256": sha256,
     }, ExpiresIn=expiry, HttpMethod="PUT")
     headers = parse_qs(urlsplit(url).query)["X-Amz-SignedHeaders"][0]
-    assert "content-length" in headers.split(";"), "SDK did not sign the requested size"
+    assert {"content-length", "x-amz-checksum-sha256"} <= set(headers.split(";")), "SDK did not sign size and checksum"
     return url
 
 
+def verify_preflight(url):
+    request = (f"Origin: {BROWSER_ORIGIN}", "Access-Control-Request-Headers: x-amz-checksum-sha256")
+    status, response = send(url, method="OPTIONS", headers=(*request, "Access-Control-Request-Method: PUT"))
+    assert status == 204
+    assert response.get("access-control-allow-origin") == BROWSER_ORIGIN
+    assert response.get("access-control-allow-methods") == "PUT"
+    assert "x-amz-checksum-sha256" in response.get("access-control-allow-headers", "").lower()
+    assert "origin" in response.get("vary", "").lower()
+    assert "access-control-allow-credentials" not in response
+    assert send(url, method="OPTIONS", headers=(*request, "Access-Control-Request-Method: POST"))[0] == 403
+    denied_origin = "https://denied.gateway.test" if BROWSER_ORIGIN != "https://denied.gateway.test" else "https://other.gateway.test"
+    status, response = send(url, method="OPTIONS", headers=(f"Origin: {denied_origin}", "Access-Control-Request-Method: PUT"))
+    assert status == 403 and "access-control-allow-origin" not in response
+
+
+def put_headers(sha256):
+    return (f"Origin: {BROWSER_ORIGIN}", f"X-Amz-Checksum-Sha256: {sha256}")
+
+
 def verify_upload(s3, signer, root, size):
-    key = "fixture/" + uuid4().hex
+    key = "quarantine/" + str(uuid4())
     request = {"Bucket": BUCKET, "Key": key}
-    upload_id = s3.create_multipart_upload(**request)["UploadId"]
+    upload_id = s3.create_multipart_upload(**request, ChecksumAlgorithm="SHA256")["UploadId"]
     pending = {**request, "UploadId": upload_id}
     full_part = create_file(root, "full", PART_BYTES)
+    full_sha256 = checksum(full_part)
+    headers = put_headers(full_sha256)
     completed = False
     proof = []
     started = time.monotonic()
     try:
-        url = sign(signer, key, upload_id, 1, PART_BYTES)
-        bad_key = key.replace(key.split("/")[-1], uuid4().hex)
-        assert send(url.replace(key, bad_key), full_part)[0] == 403
-        assert send(url.replace("partNumber=1", "partNumber=99999"), full_part)[0] == 400
-        assert send(url, create_file(root, "oversize", PART_BYTES + 1))[0] == 413
-        assert send(url, create_file(root, "short", PART_BYTES - 1))[0] == 403
+        url = sign(signer, key, upload_id, 1, PART_BYTES, full_sha256)
+        verify_preflight(url)
+        bad_key = "quarantine/" + str(uuid4())
+        assert send(url.replace(key, bad_key), full_part, headers=headers)[0] == 403
+        assert send(url.replace("partNumber=1", "partNumber=99999"), full_part, headers=headers)[0] == 400
+        assert send(url, create_file(root, "oversize", PART_BYTES + 1), headers=headers)[0] == 413
+        assert send(url, create_file(root, "short", PART_BYTES - 1), headers=headers)[0] == 403
         assert send(f"{ORIGIN}/{BUCKET}/{key}", full_part)[0] in (400, 403)
         assert send(f"{ORIGIN}/{BUCKET}/{key}", method="GET")[0] == 405
-        expired = sign(signer, key, upload_id, 1, PART_BYTES, expiry=1)
+        expired = sign(signer, key, upload_id, 1, PART_BYTES, full_sha256, expiry=1)
         time.sleep(2)
-        assert send(expired, full_part)[0] == 403
+        assert send(expired, full_part, headers=headers)[0] == 403
         # Re-issue the same part after intentionally interrupting its transfer.
-        send(url, full_part, interrupt=True)
+        send(url, full_part, interrupt=True, headers=headers)
         elapsed_parts = []
         count = math.ceil(size / PART_BYTES)
         for number in range(1, count + 1):
             length = min(PART_BYTES, size - (number - 1) * PART_BYTES)
             path = full_part if length == PART_BYTES else create_file(root, "last", length)
-            signed = sign(signer, key, upload_id, number, length)
+            sha256 = full_sha256 if length == PART_BYTES else checksum(path)
+            signed = sign(signer, key, upload_id, number, length, sha256)
             begin = time.monotonic()
-            status, etag = send(signed, path)
+            status, response = send(signed, path, headers=put_headers(sha256))
+            etag = response.get("etag")
             assert status == 200 and etag, f"UploadPart {number} failed with HTTP {status}"
-            proof.append({"PartNumber": number, "ETag": etag})
+            assert response.get("access-control-allow-origin") == BROWSER_ORIGIN
+            assert response.get("access-control-expose-headers", "").lower() == "etag"
+            proof.append({"PartNumber": number, "ETag": etag, "ChecksumSHA256": sha256})
             elapsed_parts.append(time.monotonic() - begin)
         parts = s3.list_parts(**pending)["Parts"]
         assert len(parts) == count and sum(part["Size"] for part in parts) == size
         for source, expected in zip(parts, proof, strict=True):
-            assert source["PartNumber"] == expected["PartNumber"] and source["ETag"] == expected["ETag"]
+            assert all(source[name] == value for name, value in expected.items())
         s3.complete_multipart_upload(**pending, MultipartUpload={"Parts": proof})
         completed = True
         assert s3.head_object(**request)["ContentLength"] == size
