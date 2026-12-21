@@ -60,6 +60,8 @@ docker restart grafana            # 이 파일 없이도 정상 기동하는지 
 
 ## Infra 대시보드 (#31)
 
+호스트·미들웨어의 수집 상태와 프로젝트 상세 및 관리 도구의 링크는 [운영 현황 공용 템플릿](dashboard-templates/operations/README.md)에서 설정할 수 있습니다.
+
 `dashboards/Infra` 는 프로젝트가 아니라 호스트·공용 인프라를 봅니다. 상단 드롭다운은 `infra` 태그로 묶입니다.
 
 | 파일 | 데이터소스 | 핵심 패널 |
