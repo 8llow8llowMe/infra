@@ -37,7 +37,7 @@ Worker는 별도 프로세스의 메모리·CPU·시간 상한을 사용한다. 
 | 완료 `POST /uploads/{id}/complete` | 세션 소유자와 Idempotency-Key를 확인하고, ListParts 검증을 통과하면 서버 계정으로 조립한다. |
 | 취소 `DELETE /uploads/{id}` | 소유자만 요청할 수 있다. 상태 확인 후 미완료 업로드를 여러 번 요청해도 안전하게 종료한다. |
 
-기존 Commerce Foundry의 저장소 코드는 AWS SDK for Java v2 `2.55.11`로 단일 PUT을 서명한다. 운영 애플리케이션에서 SDK의 UploadPart 서명·길이 검증, 브라우저 Origin/CORS와 ETag 노출을 별도로 확인한다. 전환 중 기존 단일 PUT을 지원하고, 실패한 업로드 및 완료 응답의 재시도를 합성·통합 테스트에 포함한다.
+기존 Commerce Foundry의 저장소 코드는 AWS SDK for Java v2 `2.55.11`로 단일 PUT을 서명한다. 운영 애플리케이션에서 SDK의 UploadPart 서명·길이 검증, 브라우저 Origin/CORS와 ETag 노출을 별도로 확인한다. 전환 중 기존 단일 PUT을 지원하고, 실패한 업로드 및 완료 응답의 재시도를 합성·통합 테스트에 포함한다. 앱과 검사 Worker의 상태·권한·검증 기준은 [멀티파트 업로드 앱·검사 Worker 계약](multipart-application-contract.md)을 따른다.
 
 초기 객체 상한은 이미지 838,860,800바이트·영상 1,073,741,824바이트, part는 33,554,432바이트다. S3 호환 모드에서 마지막 part를 제외한 각 최소 단위를 확인한다. 세션 TTL, URL TTL, 사용자별 동시 세션과 바이트 quota, 검사 시간 및 동시성 한도를 환경 설정으로 운영한다. 배포 전 예약량·저장량 산정을 검증하고, 새 한도는 처리량과 스캐너 제약을 재측정한 뒤 조정한다.
 
