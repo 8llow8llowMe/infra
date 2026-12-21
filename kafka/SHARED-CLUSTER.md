@@ -55,6 +55,29 @@ python3 ./verify-security-candidate.py --project-name "$PROJECT_NAME" \
 
 적용 뒤에는 실제 앱 호스트에서 발행·소비, 반대 환경 및 미인증 접근 거부, 토픽 리더와 ISR, 기존 그룹 소비 지연, UI·exporter 동작을 확인합니다. 하나라도 실패하면 관련 앱 재개를 보류하고 [복구 절차](./README.md#적용과-검증)를 따릅니다.
 
+## 관리 포트 접근 제한
+
+Kafka UI와 exporter 호스트 포트는 `KAFKA_SECURE_BIND_IP`의 사설 IPv4에 게시합니다. `.env`의 `KAFKA_UI_TRUSTED_IPV4`에는 UI를 중계하는 storage Nginx의 출발지, `KAFKA_EXPORTER_TRUSTED_IPV4`에는 exporter를 수집하는 deploy Prometheus의 출발지를 지정합니다. 설정 예시는 [.env.example](./.env.example)에 있습니다.
+
+별도 Compose의 guard는 호스트 네트워크와 `NET_ADMIN`으로 Kafka 관리 포트 전용 IPv4 규칙을 관리합니다. 호스트 직접 접속은 `INPUT`, Docker 포트 게시를 통한 접속은 `DOCKER-USER`에서 확인합니다. Docker DNAT의 원래 목적지 주소와 포트를 사용해 해당 UI·exporter 연결만 제한합니다. 승인된 접속은 뒤이어 기존 호스트 방화벽 정책을 거칩니다. Docker의 iptables 백엔드와 `FORWARD → DOCKER-USER` 경로가 필요합니다.
+
+관리 포트 운영 변경은 승인 후 작업합니다. 기존 방화벽과 Compose 설정을 백업하고, 기존 제한이 동작하는 동안 새 guard를 먼저 기동합니다. 설정 경로는 `~/infra/kafka`입니다.
+
+```sh
+docker compose --env-file .env -f docker-compose-kafka-management-firewall.yml up -d --build --wait guard
+docker compose --env-file .env -f docker-compose-kafka-management-firewall.yml exec -T guard kafka-management-firewall check
+docker compose -p kafka --env-file .env -f docker-compose-kafka.yml up -d --no-deps --no-build --pull never kafka-ui kafka-exporter
+```
+
+storage에서 UI, deploy에서 `/metrics`와 `kafka_brokers`, 앱 호스트에서 관리 포트 접속 차단을 확인합니다. 브로커 health·기존 SASL_SSL 연결과 공유 Kafka 컨슈머 그룹을 비교합니다. 그 뒤에 이전 호스트 전용 guard를 중지하고 기존에 소유한 규칙을 정리합니다. 기존 제한이 없는 신규 호스트에서는 새 guard가 정상 동작한 뒤 관리 포트를 게시합니다.
+
+복구할 때는 기존 접근 제한과 이전 UI·exporter 설정을 먼저 복원·검증합니다. 신규 guard의 전용 규칙은 아래 명령으로 제거합니다. guard만 중지하면 방화벽 규칙은 커널에 남습니다. Kafka 데이터와 브로커에는 관리 포트만 복구하는 동안 변경을 적용하지 않습니다.
+
+```sh
+docker compose --env-file .env -f docker-compose-kafka-management-firewall.yml stop guard
+docker compose --env-file .env -f docker-compose-kafka-management-firewall.yml run --rm --no-deps guard remove
+```
+
 ## 전용 서버 추가 시
 
 1. 앱 컨테이너에서 조회할 수 있는 사설 DNS에 브로커별로 안정적인 이름을 할당합니다. 예시로 `broker-1.platform-events.kafka.<internal-zone>`부터 `broker-3.platform-events.kafka.<internal-zone>`까지 사용합니다.
