@@ -190,7 +190,7 @@ services:
       - --kafka.server=kafka-internal-2:9092
       - --kafka.server=kafka-internal-3:9092
     ports:
-      - "${KAFKA_EXPORTER_PORT:-9308}:9308"
+      - "${KAFKA_SECURE_BIND_IP:?Kafka 바인드 IP가 필요합니다}:${KAFKA_EXPORTER_PORT:-9308}:9308"
     deploy:
       resources:
         limits:
@@ -213,7 +213,7 @@ services:
       kafka-3:
         condition: service_healthy
     ports:
-      - "${KAFKA_UI_PORT}:8080"
+      - "${KAFKA_SECURE_BIND_IP:?Kafka 바인드 IP가 필요합니다}:${KAFKA_UI_PORT}:8080"
     environment:
       TZ: ${TZ}
       DYNAMIC_CONFIG_ENABLED: "false"
@@ -221,7 +221,7 @@ services:
       KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka-internal-1:9092,kafka-internal-2:9092,kafka-internal-3:9092
       # 로그인 폼 인증. 끄는 옵션을 두지 않는 이유는, 인증 없이 열리면 토픽 메시지 본문까지
       # 전부 열람 가능하기 때문이다.
-      # 호스트 포트(18080)가 공개되어 있어 nginx 를 우회해도 이 인증은 적용된다.
+      # 승인된 사설 호스트가 Nginx를 거치지 않고 접속하더라도 로그인 인증은 적용된다.
       # 참고: 로컬 사용자 1명만 지원한다. 계정을 여러 개 두려면 OAuth/LDAP 연동이 필요하다.
       #
       # ${VAR:?메시지} 는 값이 없거나 비면 docker compose 자체가 실패하는 문법이다.
