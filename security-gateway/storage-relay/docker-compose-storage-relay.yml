@@ -1,0 +1,37 @@
+name: infra-multipart-storage-relay
+
+services:
+  relay:
+    image: "${RELAY_IMAGE:?set a pinned Nginx image}"
+    entrypoint: [/usr/sbin/nginx]
+    command: [-g, "daemon off;"]
+    user: "${RELAY_USER:?set the UID and GID that own the runtime files}"
+    ports:
+      - "${RELAY_BIND_IPV4:?set the storage host private IPv4}:${RELAY_PORT:-19443}:9443"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./.runtime:/run/relay:ro
+    networks:
+      - minio
+    healthcheck:
+      test: [CMD, /usr/sbin/nginx, -t, -q]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+    read_only: true
+    tmpfs: ["/tmp:size=8m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+    mem_limit: 64m
+    cpus: 0.50
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "2"
+
+networks:
+  minio:
+    external: true
+    name: "${MINIO_DOCKER_NETWORK:?set the existing MinIO network}"
