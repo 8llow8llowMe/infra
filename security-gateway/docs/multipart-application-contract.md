@@ -1,5 +1,7 @@
 # 대용량 멀티파트 업로드 앱·검사 Worker 계약
 
+개발 환경 연결과 운영 활성화 순서는 [멀티파트 배포 절차](multipart-rollout.md)를 따른다.
+
 이 문서는 [Infra #84](https://github.com/8llow8llowMe/infra/issues/84)의 구현 설계안이다. [아키텍처](architecture.md)의 격리 테스트는 800 MiB·1 GiB 합성 바이트의 전송을 확인했다. 앱과 검사 Worker에서 확인할 항목은 아래 완료 기준을 따른다.
 
 ## 기존 단일 PUT과 호환
