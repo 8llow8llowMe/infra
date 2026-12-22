@@ -1,0 +1,37 @@
+# Include in the existing MinIO API TLS vhost only. Replace the documentation IP.
+error_page 418 = @cf_multipart_gateway;
+if ($cf_multipart_ingress) { return 418; }
+
+location @cf_multipart_gateway {
+    access_log off;
+    error_log /dev/null crit;
+    client_max_body_size 32m;
+    client_body_timeout 25s;
+
+    proxy_ssl_server_name on;
+    proxy_ssl_name multipart-gateway.internal.test;
+    proxy_ssl_protocols TLSv1.2 TLSv1.3;
+    proxy_ssl_trusted_certificate /etc/nginx/conf.d/.multipart-ingress/gateway-ca.crt;
+    proxy_ssl_verify on;
+    proxy_ssl_verify_depth 2;
+    proxy_ssl_certificate /etc/nginx/conf.d/.multipart-ingress/storage-client.crt;
+    proxy_ssl_certificate_key /etc/nginx/conf.d/.multipart-ingress/storage-client.key;
+
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $http_host;
+    proxy_set_header X-Real-IP $remote_addr;
+    proxy_set_header X-Forwarded-For $remote_addr;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_set_header Forwarded "";
+    proxy_set_header Authorization "";
+    proxy_set_header Cookie "";
+    proxy_request_buffering off;
+    proxy_buffering off;
+    proxy_next_upstream off;
+    proxy_connect_timeout 2s;
+    proxy_send_timeout 30s;
+    proxy_read_timeout 30s;
+    proxy_redirect off;
+    proxy_pass https://192.0.2.13:18443;
+}

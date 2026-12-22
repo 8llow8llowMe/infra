@@ -1,0 +1,5 @@
+# Include at http scope. Substitute the actual dedicated dev bucket name.
+map "$request_method:$uri" $cf_multipart_ingress {
+    default 0;
+    "~^(?:PUT|OPTIONS):/dev-quarantine-example/quarantine/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" 1;
+}
