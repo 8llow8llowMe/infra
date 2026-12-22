@@ -24,7 +24,7 @@ storage의 독립 Compose 프로젝트가 backend-1의 OpenResty에서만 요청
 
 게이트웨이의 전용 리스너를 먼저 준비하고 storage에서 인증서와 조각 경로를 검증한다. 기존 Nginx 디렉터리 바인드를 사용해 storage에서 `nginx/conf.d/.multipart-ingress/`를 0700으로 만들고 CA 번들·클라이언트 인증서·0600 개인 키를 배치한다. 디렉터리는 Git에서 제외하며 자동 include는 상위 `conf.d/*.conf`에 적용된다.
 
-[`multipart-dispatch.conf.example`](ingress/multipart-dispatch.conf.example)의 예시 버킷을 개발 격리 버킷으로 바꿔 같은 디렉터리에 `dispatch.conf`로 배치한다. [`multipart-vhost.conf.example`](ingress/multipart-vhost.conf.example)의 사설 주소·SNI를 바꿔 `vhost.conf`로 배치한다. `nginx.conf`의 `http` 범위에서 `include /etc/nginx/conf.d/.multipart-ingress/dispatch.conf;`를 추가하고, 기존 MinIO API HTTPS 가상 호스트에서 `include /etc/nginx/conf.d/.multipart-ingress/vhost.conf;`를 추가한다. 변경 파일을 먼저 백업하고 `nginx -t` 통과 후 reload한다.
+[`multipart-dispatch.conf.example`](ingress/multipart-dispatch.conf.example)의 예시 버킷을 개발 격리 버킷으로 바꿔 숨김 디렉터리의 `maps/dispatch.conf`로 배치한다. [`multipart-vhost.conf.example`](ingress/multipart-vhost.conf.example)의 사설 주소·SNI를 바꿔 `minio/vhost.conf`로 배치한다. 저장소의 `nginx.conf`가 `http` 범위에 맵을, 기존 MinIO API HTTPS 가상 호스트가 분기 위치를 포함한다. 런타임 조각을 준비한 경우에만 해당 연결이 활성화된다. 변경 파일을 먼저 백업하고 `nginx -t` 통과 후 reload한다.
 
 `PUT`과 `OPTIONS`는 전용 개발 버킷의 격리 UUID 경로에서만 게이트웨이로 간다. 같은 경로의 생성·조립 `POST`, 조각 목록 `GET`, 취소 `DELETE`와 기존 미디어 버킷의 `PUT`·조회·사전 요청은 기존 Nginx 위치에서 처리한다. 조각 URL은 기존 MinIO 도메인으로 서명한다. storage Nginx는 Named Location으로 넘겨 메서드·HTTP Host·경로·쿼리를 보존하고, 별도 TLS 이름으로 backend-1을 인증한다. [Nginx 프록시 지시어](https://nginx.org/en/docs/http/ngx_http_proxy_module.html#proxy_pass)
 
