@@ -28,9 +28,6 @@ if [[ -e .runtime/minio || -e .runtime/multipart-test-origin.conf ]] ||
   echo 'Existing fixture data found. Use the original workspace to inspect or stop it.' >&2
   exit 1
 fi
-mkdir -m 700 .runtime/minio
-printf 'fixture-%s' "$(openssl rand -hex 8)" > .runtime/minio/user
-openssl rand -hex 32 | tr -d '\n' > .runtime/minio/password
 cleanup() {
   local rc=$?
   if docker compose -p infra-security-gateway-lab -f docker-compose-security-gateway.yml \
@@ -44,14 +41,37 @@ cleanup() {
     "${compose[@]}" rm -f fixture-minio >/dev/null || exit 1
     [[ $(docker volume inspect --format '{{index .Labels "com.docker.compose.project"}}/{{index .Labels "com.docker.compose.volume"}}' "$GATEWAY_FIXTURE_VOLUME") == infra-security-gateway-lab/fixture-data ]] || exit 1
     docker volume rm "$GATEWAY_FIXTURE_VOLUME" >/dev/null || exit 1
-    rm -- .runtime/minio/user .runtime/minio/password .runtime/minio/volume
-    rmdir -- .runtime/minio
+    rm -- .runtime/minio/user .runtime/minio/password .runtime/minio/volume \
+      .runtime/minio/ca.crt .runtime/minio/tls/public.crt .runtime/minio/tls/private.key
+    rmdir -- .runtime/minio/tls .runtime/minio
   fi
   return "$rc"
 }
-trap cleanup EXIT
+mkdir -m 700 .runtime/minio
+mkdir -m 700 .runtime/minio/tls
+printf 'fixture-%s' "$(openssl rand -hex 8)" > .runtime/minio/user
+openssl rand -hex 32 | tr -d '\n' > .runtime/minio/password
 printf '%s\n' "$GATEWAY_FIXTURE_VOLUME" > .runtime/minio/volume
 printf '"%s" $http_origin;\n' "$browser_origin" > .runtime/multipart-test-origin.conf
+# Keep the CA signing key and certificate request out of both containers.
+(
+  cert_work=$(mktemp -d)
+  trap 'rm -f -- "$cert_work"/ca.key "$cert_work"/server.csr "$cert_work"/server.ext; rmdir -- "$cert_work"' EXIT
+  openssl req -new -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc -days 2 \
+    -keyout "$cert_work/ca.key" -out .runtime/minio/ca.crt -subj '/CN=Gateway fixture CA' \
+    -addext 'basicConstraints=critical,CA:TRUE,pathlen:0' -addext 'keyUsage=critical,keyCertSign,cRLSign'
+  openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -noenc \
+    -keyout .runtime/minio/tls/private.key -out "$cert_work/server.csr" -subj '/CN=minio.fixture.test'
+  cat > "$cert_work/server.ext" <<'EOF'
+basicConstraints=critical,CA:FALSE
+keyUsage=critical,digitalSignature
+extendedKeyUsage=serverAuth
+subjectAltName=DNS:minio.fixture.test,IP:127.0.0.1
+EOF
+  openssl x509 -req -in "$cert_work/server.csr" -CA .runtime/minio/ca.crt \
+    -CAkey "$cert_work/ca.key" -days 2 -extfile "$cert_work/server.ext" -out .runtime/minio/tls/public.crt
+)
+trap cleanup EXIT
 "${compose[@]}" config -q
 "${compose[@]}" up -d --no-deps fixture-minio
 "${compose[@]}" up -d --no-deps --wait --wait-timeout 60 gateway
