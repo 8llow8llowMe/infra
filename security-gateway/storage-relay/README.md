@@ -32,7 +32,7 @@ storage의 운영 Nginx와 동일한 이미지로 루프백 시험을 수행했�
 
 ## 확인과 복구
 
-`verify-upload-part.py https://gateway.test:18444 /path/to/lab-ca.crt`는 backend-1의 루프백 실습 게이트웨이를 사용한다. Python 3.11 이상, Boto3와 curl이 필요하다. 개발 Vault의 `MULTIPART_UPLOAD_ENDPOINT`, `MULTIPART_UPLOAD_BUCKET`, `MULTIPART_UPLOAD_REGION`, `MULTIPART_UPLOAD_ACCESS_KEY`, `MULTIPART_UPLOAD_SECRET_KEY`를 JSON으로 표준 입력에 전달한다. 32 MiB 한 조각의 크기·ETag·SHA-256을 대조한 뒤 임시 세션을 중단한다. 자격증명과 서명 URL은 로그에 남기지 않는다.
+`verify-upload-part.py https://gateway.test:18444 /path/to/lab-ca.crt`는 기본적으로 로컬의 실습 게이트웨이를 사용한다. 다른 호스트의 실습 리스너를 검증할 때는 `--connect-ip`로 사설 IPv4를 전달한다. 이 옵션은 접속 주소만 바꾸며 서명 Host와 TLS SNI는 URL을 사용한다. Python 3.11 이상, Boto3와 curl이 필요하다. 개발 Vault의 `MULTIPART_UPLOAD_ENDPOINT`, `MULTIPART_UPLOAD_BUCKET`, `MULTIPART_UPLOAD_REGION`, `MULTIPART_UPLOAD_ACCESS_KEY`, `MULTIPART_UPLOAD_SECRET_KEY`를 JSON으로 표준 입력에 전달한다. 32 MiB 한 조각의 크기·ETag·SHA-256을 대조한 뒤 임시 세션을 중단한다. 자격증명과 서명 URL은 로그에 남기지 않는다.
 
 2026-12-22에 backend-1의 독립 루프백 OpenResty에서 storage의 실습 mTLS 릴레이를 거쳐 실제 개발 MinIO까지 위 시험을 통과했다. 인증서 없는 요청은 400, 원래 포트를 생략한 Host는 421, 격리 경로 밖 요청은 404를 반환했다. 서명된 32 MiB 조각의 크기·ETag·SHA-256이 일치했고 확인 뒤 세션을 중단했다. 실습 릴레이·리스너와 임시 인증서는 철거했다.
 

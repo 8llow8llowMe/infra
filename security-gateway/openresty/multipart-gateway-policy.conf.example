@@ -1,0 +1,19 @@
+map $realip_remote_addr $multipart_storage_peer {
+    default 0;
+    192.0.2.12 1;
+}
+
+map $http_host $multipart_signed_host {
+    default 0;
+    minio.example.test 1;
+}
+
+map $uri $multipart_object {
+    default 0;
+    "~^/dev-quarantine-example/quarantine/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$" 1;
+}
+
+map $http_origin $multipart_allowed_origin {
+    default "";
+    "https://admin.example.test" $http_origin;
+}

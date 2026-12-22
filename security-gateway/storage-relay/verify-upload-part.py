@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Send one signed part through a loopback lab gateway, then abort the session."""
+"""Send one signed part through a lab gateway, then abort the session."""
 import argparse
 from base64 import b64encode
 from hashlib import file_digest
+from ipaddress import IPv4Address
 import json
 from pathlib import Path
 import subprocess
@@ -23,6 +24,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("gateway", help="HTTPS lab origin with an explicit port")
     parser.add_argument("gateway_ca", type=Path)
+    parser.add_argument("--connect-ip", type=IPv4Address, default=IPv4Address("127.0.0.1"),
+                        help="lab listener IPv4 used for DNS override")
     args = parser.parse_args()
     origin = urlsplit(args.gateway)
     if (origin.scheme != "https" or not origin.hostname or not origin.port
@@ -62,7 +65,7 @@ def main():
             )
             result = subprocess.run(
                 ["curl", "--silent", "--show-error", "--cacert", str(args.gateway_ca), "--max-time", "45",
-                 "--resolve", f"{origin.hostname}:{origin.port}:127.0.0.1",
+                 "--resolve", f"{origin.hostname}:{origin.port}:{args.connect_ip}",
                  "--upload-file", str(part), "--header", f"X-Amz-Checksum-Sha256: {checksum}",
                  "--output", "/dev/null", "--write-out", "%{http_code}", "--config", "-"],
                 input=f'url = "{url}"\n', capture_output=True, text=True, timeout=50,
