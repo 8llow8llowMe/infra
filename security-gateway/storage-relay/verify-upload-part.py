@@ -22,15 +22,19 @@ PART_BYTES = 32 * 1024 * 1024
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("gateway", help="HTTPS lab origin with an explicit port")
+    parser.add_argument("gateway", help="HTTPS lab origin")
     parser.add_argument("gateway_ca", type=Path)
     parser.add_argument("--connect-ip", type=IPv4Address, default=IPv4Address("127.0.0.1"),
                         help="lab listener IPv4 used for DNS override")
+    parser.add_argument("--connect-port", type=int, help="lab listener port when it differs from the signed URL port")
     args = parser.parse_args()
     origin = urlsplit(args.gateway)
-    if (origin.scheme != "https" or not origin.hostname or not origin.port
+    if (origin.scheme != "https" or not origin.hostname
             or origin.path or origin.query or origin.fragment or origin.username):
-        parser.error("gateway must be an HTTPS origin with an explicit port")
+        parser.error("gateway must be an HTTPS origin")
+    if args.connect_port is not None and not 1 <= args.connect_port <= 65535:
+        parser.error("connection port must be between 1 and 65535")
+    port = origin.port or 443
 
     credentials = json.load(sys.stdin)
     options = dict(
@@ -65,7 +69,7 @@ def main():
             )
             result = subprocess.run(
                 ["curl", "--silent", "--show-error", "--cacert", str(args.gateway_ca), "--max-time", "45",
-                 "--resolve", f"{origin.hostname}:{origin.port}:{args.connect_ip}",
+                 "--connect-to", f"{origin.hostname}:{port}:{args.connect_ip}:{args.connect_port or port}",
                  "--upload-file", str(part), "--header", f"X-Amz-Checksum-Sha256: {checksum}",
                  "--output", "/dev/null", "--write-out", "%{http_code}", "--config", "-"],
                 input=f'url = "{url}"\n', capture_output=True, text=True, timeout=50,

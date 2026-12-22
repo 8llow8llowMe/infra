@@ -32,7 +32,7 @@
 
 1. 브라우저는 기존 `https://minio.8llow8llowme.com`을 사용한다. 기존 외부 TLS 인증서·DNS·포트포워딩을 재사용한다. storage Nginx의 기존 MinIO TLS 가상 호스트에서 개발 격리 버킷의 UUID 경로 중 `PUT`과 브라우저의 `OPTIONS`만 backend-1의 전용 HTTPS 리스너로 보낸다. 기존 공개 객체 조회·단일 PUT과 멀티파트 생성·목록·완료·취소는 현재 MinIO 경로를 사용한다. [라우팅 설정 예시](../storage-relay/README.md#기존-minio-주소-재사용)
 2. [backend-1의 사설 리스너](multipart-private-gateway.md)는 storage의 사설 주소와 전용 클라이언트 인증서를 요구한다. storage가 덮어쓴 실제 클라이언트 IP 헤더를 신뢰하도록 구성하고, 조각의 Bouncer·CORS·요청 한도와 서명 Host·경로·쿼리 보존을 검증한다. 조각은 storage의 사설 mTLS 릴레이로 전달한다.
-3. 공유 Nginx에 적용하기 전에 Nginx 설정·사설 인증서·방화벽과 Vault 버전을 기록하고 변경 대상 파일을 백업한다. 사설 리스너가 준비되면 기존 단일 PUT·조회 및 서버 제어 API를 먼저 확인한다. `nginx -t`를 통과한 뒤 reload하고 기존 HTTPS 헬스, 허용 Origin의 OPTIONS·ETag, 서명 조각 PUT을 확인한다. 이때 개발 Vault의 `MULTIPART_UPLOAD_PRESIGN_ENDPOINT`에 기존 MinIO 주소를 설정한다. 개발 제품 서비스와 어드민을 배포한 뒤 실제 개발 어드민에서 업로드·재개·취소를 검증한다.
+3. [사설 인증서·방화벽·systemd 배치](multipart-private-deployment.md)를 완료한 뒤 공유 Nginx 적용으로 넘어간다. Nginx 설정과 Vault 버전을 기록하고 변경 대상 파일을 백업한다. 기존 단일 PUT·조회 및 서버 제어 API를 먼저 확인한다. `nginx -t`를 통과한 뒤 reload하고 기존 HTTPS 헬스, 허용 Origin의 OPTIONS·ETag, 서명 조각 PUT을 확인한다. 이때 개발 Vault의 `MULTIPART_UPLOAD_PRESIGN_ENDPOINT`에 기존 MinIO 주소를 설정한다. 개발 제품 서비스와 어드민을 배포한 뒤 실제 개발 어드민에서 업로드·재개·취소를 검증한다.
 4. 실패 시 새 서명 발급을 먼저 끈다. 두 라우팅 include를 제거하거나 백업에서 기존 가상 호스트를 복원하고 `nginx -t` 후 reload한다. 기존 HTTPS 헬스·단일 PUT·조회와 진행 중인 세션의 조회·취소를 재확인한다.
 
 ## 운영 활성화 승인에 필요한 준비
