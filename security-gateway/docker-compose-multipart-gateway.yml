@@ -20,7 +20,7 @@ services:
       interval: 20s
       timeout: 5s
       retries: 3
-    restart: unless-stopped
+    restart: "${MULTIPART_RESTART_POLICY:-unless-stopped}"
     read_only: true
     tmpfs: ["/tmp:size=16m,mode=1777"]
     cap_drop: [ALL]
