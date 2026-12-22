@@ -47,7 +47,7 @@ backend-1은 ARM64 4코어이며 사전 조사에서 가용 메모리 약 2.3 Gi
 
 ## 멀티파트 전송 검증
 
-격리 프로젝트에만 임시 MinIO를 추가한다. 운영 컨테이너의 이미지와 같은 ARM64 이미지를 로컬 이미지 ID로 확인하는 방식이며, 테스트는 운영 버킷에 연결하지 않는다. 호스트에 Python과 Boto3가 필요하다. 서비스 포트 8444와 MinIO 제어 포트 19090은 호스트 루프백에 한정된다.
+격리 프로젝트에만 임시 MinIO를 추가한다. 운영 컨테이너와 동일한 ARM64 이미지 ID를 확인해 사용한다. 호스트에 Python, Boto3와 OpenSSL 3가 필요하다. 서비스 포트 8444와 MinIO 제어 포트 19090은 호스트 루프백에 한정되며 테스트 데이터는 실행마다 생성하는 비공개 버킷에 쓴다.
 
 ```sh
 GATEWAY_FIXTURE_BROWSER_ORIGIN=https://admin.gateway.test \
@@ -58,7 +58,9 @@ GATEWAY_FIXTURE_BROWSER_ORIGIN=https://admin.gateway.test \
 
 `GATEWAY_FIXTURE_BROWSER_ORIGIN`에는 경로 없는 HTTPS Origin 하나를 지정한다. 기본값은 `https://admin.gateway.test`다. 게이트웨이는 이 Origin의 PUT 사전 요청에 응답하고 PUT 응답에서 `ETag`를 노출한다. Origin에 따른 응답은 `Vary: Origin`을 사용하고 쿠키 권한은 허용하지 않는다. 요청의 업로드 권한은 MinIO가 SigV4 서명으로 확인한다. [브라우저 CORS 규칙](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS) · [S3 UploadPart](https://docs.aws.amazon.com/AmazonS3/latest/API/API_UploadPart.html)
 
-검증기는 허용·비허용 Origin의 사전 요청, 실제 PUT 응답 헤더, 원격 조각의 번호·ETag·체크섬과 조립 크기를 확인한다. TLS는 실습 인증서를 신뢰하도록 지정한다. 실행마다 새 테스트 볼륨을 만든다. 기본 lab 리스너를 복구한 뒤 성공한 실행의 테스트 볼륨과 임시 MinIO를 제거한다. 실패한 실행의 볼륨 이름은 `.runtime/minio/volume`에서 확인할 수 있다. 개발 적용 단계에서는 전용 버킷과 Vault 설정, 게이트웨이 TLS 및 CORS를 연결한 뒤 실제 어드민 브라우저와 파일로 재검증한다.
+검증기는 허용·비허용 Origin의 사전 요청, 실제 PUT 응답 헤더, 원격 조각의 번호·ETag·체크섬과 조립 크기를 확인한다. 게이트웨이는 임시 CA로 MinIO의 인증서 체인과 `minio.fixture.test` SNI를 검증한다. MinIO에는 클라이언트가 서명한 `gateway.test:8444` HTTP Host와 원본 경로·쿼리를 전달한다. 검증기는 사설 인증서의 정상 이름·불일치·미신뢰 CA도 확인한다.
+
+실행마다 새 테스트 볼륨과 이틀 유효한 실습 CA·서버 인증서를 만든다. CA 서명 키는 인증서 생성 직후 제거한다. 기본 lab 리스너를 복구한 뒤 성공한 실행의 테스트 볼륨과 임시 MinIO, 인증서와 비밀 파일을 정리한다. 실패한 실행의 볼륨 이름은 `.runtime/minio/volume`에서 확인할 수 있다. 개발 배치와 복구 순서는 [멀티파트 개발 연결 절차](docs/multipart-rollout.md)를 따른다.
 
 ## 실측 기록
 
@@ -81,6 +83,8 @@ GATEWAY_FIXTURE_BROWSER_ORIGIN=https://admin.gateway.test \
 기존 storage의 Nginx·MinIO·Certbot이 계속 실행 중이었고 backend-1의 Commerce Foundry 컨테이너 11개가 healthy였다. .14의 Prometheus·Grafana·Loki 헬스가 모두 응답했다. 다른 LAN 호스트에서 8443·8444·19090 포트로 접근할 수 없음을 확인했다.
 
 2026-12-21에 같은 ARM64 MinIO 이미지의 별도 테스트 볼륨에서 앱의 UUID 키 형식, 길이·SHA-256 서명, 브라우저 사전 요청과 PUT 응답의 ETag 노출을 확인했다. 허용 Origin의 PUT 사전 요청은 204, 허용되지 않은 Origin과 POST 사전 요청은 403이었다. 서명 URL은 게이트웨이 로그 검사에서 발견되지 않았다.
+
+2026-12-22에 backend-1의 루프백 실습 환경에서 MinIO 앞단까지 TLS를 적용해 다시 시험했다. 800 MiB(25조각)는 PUT 합계 12.60초, 1 GiB(32조각)는 15.76초에 전송됐다. 두 시험 모두 전송 중단 뒤 같은 조각의 재전송, 조립된 크기, CORS와 ETag, 32 MiB 초과 거부를 확인했다. 업스트림 인증서 이름 불일치와 미신뢰 CA는 거부됐고, 포트가 빠진 클라이언트 Host는 421을 반환했다. 실습 종료 후 8444와 19090은 닫혔고 기본 8443 HTTPS 헬스는 200이었다. 수치는 동일 호스트에서 합성 바이트로 측정했다.
 
 | 앱 키 경로의 합성 전송 | 조각 수 | PUT 합계 | 전송량 |
 | --- | ---: | ---: | ---: |

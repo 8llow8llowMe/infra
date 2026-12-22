@@ -6,6 +6,8 @@ import math
 from os import environ
 from pathlib import Path
 import re
+import socket
+import ssl
 import subprocess
 import tempfile
 import time
@@ -23,24 +25,40 @@ PART_BYTES = 32 * MIB
 BUCKET = "gateway-quarantine"
 ORIGIN = "https://gateway.test:8444"
 BROWSER_ORIGIN = environ.get("GATEWAY_FIXTURE_BROWSER_ORIGIN", "https://admin.gateway.test")
-CONTROL = "http://127.0.0.1:19090"
+CONTROL = "https://127.0.0.1:19090"
 BASIC = dict(region_name="us-east-1", config=Config(
     signature_version="s3v4", s3={"addressing_style": "path"},
     request_checksum_calculation="when_required", retries={"max_attempts": 0},
     connect_timeout=3, read_timeout=45,
 ))
 TLS = ".runtime/tls.crt"
+UPSTREAM_CA = ".runtime/minio/ca.crt"
+UPSTREAM_TLS = ssl.create_default_context(cafile=UPSTREAM_CA)
 
 
 def wait_for_fixture():
     for _ in range(25):
         try:
-            with urlopen(CONTROL + "/minio/health/live", timeout=2) as check:
+            with urlopen(CONTROL + "/minio/health/live", context=UPSTREAM_TLS, timeout=2) as check:
                 if check.status == 200:
                     return
         except URLError:
             time.sleep(1)
     raise RuntimeError("Fixture MinIO did not become healthy")
+
+
+def verify_upstream_identity():
+    for context, name in ((UPSTREAM_TLS, "minio.fixture.test"),
+                          (UPSTREAM_TLS, "unexpected.fixture.test"),
+                          (ssl.create_default_context(), "minio.fixture.test")):
+        with socket.create_connection(("127.0.0.1", 19090), timeout=3) as connection:
+            try:
+                with context.wrap_socket(connection, server_hostname=name):
+                    assert context is UPSTREAM_TLS and name == "minio.fixture.test"
+            except ssl.SSLCertVerificationError:
+                if context is UPSTREAM_TLS and name == "minio.fixture.test":
+                    raise
+    print("Upstream TLS: expected name accepted; mismatched name and untrusted issuer rejected.")
 
 
 def send(url, path=None, method="PUT", interrupt=False, headers=()):
@@ -130,6 +148,7 @@ def verify_upload(s3, signer, root, size):
     try:
         url = sign(signer, key, upload_id, 1, PART_BYTES, full_sha256)
         verify_preflight(url)
+        assert send(url, method="OPTIONS", headers=("Host: gateway.test",))[0] == 421
         bad_key = "quarantine/" + str(uuid4())
         assert send(url.replace(key, bad_key), full_part, headers=headers)[0] == 403
         assert send(url.replace("partNumber=1", "partNumber=99999"), full_part, headers=headers)[0] == 400
@@ -166,7 +185,7 @@ def verify_upload(s3, signer, root, size):
         assert s3.head_object(**request)["ContentLength"] == size
         # The private bucket must also deny direct anonymous reads on the fixture API.
         try:
-            urlopen(f"{CONTROL}/{BUCKET}/{key}", timeout=3).close()
+            urlopen(f"{CONTROL}/{BUCKET}/{key}", context=UPSTREAM_TLS, timeout=3).close()
         except URLError as error:
             assert getattr(error, "code", None) == 403
         else:
@@ -184,10 +203,11 @@ def verify_upload(s3, signer, root, size):
 
 def main():
     wait_for_fixture()
+    verify_upstream_identity()
     creds = Path(".runtime/minio")
     auth = dict(aws_access_key_id=(creds / "user").read_text().strip(),
                 aws_secret_access_key=(creds / "password").read_text().strip())
-    s3 = boto3.client("s3", endpoint_url=CONTROL, **auth, **BASIC)
+    s3 = boto3.client("s3", endpoint_url=CONTROL, verify=UPSTREAM_CA, **auth, **BASIC)
     signer = boto3.client("s3", endpoint_url=ORIGIN, **auth, **BASIC)
     s3.create_bucket(Bucket=BUCKET)
     try:
