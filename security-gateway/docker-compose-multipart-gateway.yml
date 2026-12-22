@@ -1,0 +1,39 @@
+name: infra-multipart-private-gateway
+
+services:
+  multipart-gateway:
+    image: crowdsecurity/openresty:v1.2.5
+    entrypoint: [/usr/local/openresty/bin/openresty]
+    command: [-c, /etc/nginx/multipart-gateway.conf, -g, "daemon off;"]
+    user: "${MULTIPART_GATEWAY_USER:?set the runtime files UID and GID}"
+    ports:
+      - "${MULTIPART_GATEWAY_IPV4:?set the gateway host private IPv4}:${MULTIPART_GATEWAY_PORT:-18443}:8443"
+    volumes:
+      - ./openresty/multipart-gateway.conf:/etc/nginx/multipart-gateway.conf:ro
+      - ./openresty/multipart-access.lua:/etc/nginx/multipart-access.lua:ro
+      - ./.runtime/multipart-gateway:/run/multipart-gateway:ro
+      - ./.runtime/multipart-gateway/relay:/run/relay:ro
+    networks:
+      - lapi
+    healthcheck:
+      test: [CMD, /usr/local/openresty/bin/openresty, -t, -q, -c, /etc/nginx/multipart-gateway.conf]
+      interval: 20s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+    read_only: true
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    mem_limit: 192m
+    cpus: 0.75
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "2"
+
+networks:
+  lapi:
+    external: true
+    name: "${MULTIPART_LAPI_NETWORK:?set the shared CrowdSec LAPI network}"
