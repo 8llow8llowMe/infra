@@ -8,7 +8,8 @@ from types import SimpleNamespace
 import unittest
 from uuid import uuid4
 
-from kafka_worker import DLT, REQUEST, RESULT, checkpoint, clients, evaluate, handle, journal, save
+from kafka_worker import DLT, REQUEST, RESULT, checkpoint, classify, clients, evaluate, handle, journal, save
+from scan_job import Hold
 
 FIXTURE = {"bootstrap.servers": "127.0.0.1:9092"}
 
@@ -56,6 +57,19 @@ class ResultContractTest(unittest.TestCase):
                 checkpoint(db, message, "1:changed")
             save(db, message, "0:fingerprint", 1, result)
             self.assertEqual((0, None), checkpoint(db, message, "1:fingerprint"))
+
+    def test_signature_outage_defers_without_spending_an_attempt(self):
+        source, raw = request()
+        wire = source[0].encode() + b"\t" + raw + b"\n"
+        message = SimpleNamespace(partition=lambda: 0, offset=lambda: 1)
+        with closing(journal(":memory:")) as db:
+            with self.assertRaises(Hold) as deferred:
+                classify(db, message, wire, source, lambda _: {"decision": "RETRY", "reason": "signature-age"},
+                         pause=lambda _: None)
+            self.assertEqual("signature-age", deferred.exception.reason)
+            self.assertEqual((0, None), db.execute("SELECT attempts, outcome FROM checkpoint").fetchone())
+            attempts, result = classify(db, message, wire, source, lambda _: scan_pass(source), pause=lambda _: None)
+            self.assertEqual((1, "PASS"), (attempts, result["decision"]))
 
 
 class Interrupted(RuntimeError):

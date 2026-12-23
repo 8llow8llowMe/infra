@@ -11,7 +11,7 @@ import subprocess
 import sys
 from time import sleep
 
-from scan_job import HERE, Hold, MAX_RECORD, POLICY_VERSION, parse_record, private_dir
+from scan_job import HERE, Hold, MAX_RECORD, POLICY_VERSION, parse_record, private_dir, snapshot
 
 REQUEST = "commerce-foundry.dev.product.multipart-upload-scan-requested"
 RESULT = "commerce-foundry.dev.product.multipart-upload-scan-result"
@@ -27,6 +27,7 @@ RETRY_REASONS = {
     "signature-unavailable", "scanner-runtime", "deadline", "incomplete", "signature-age", "scan-error",
     "scanner-response", "invalid-bucket-config", "worker-busy", "staging-space", "container-deadline", "worker-runtime",
 }
+SIGNATURE_FAILURES = {"signature-unavailable", "signature-age"}
 
 
 def journal(path):
@@ -123,6 +124,9 @@ def classify(db, message, wire, source, scan, pause):
         attempts += 1
         save(db, message, fingerprint, attempts)
         result = evaluate(scan(wire), source)
+        if result["decision"] == "RETRY" and result["reason"] in SIGNATURE_FAILURES:
+            save(db, message, fingerprint, attempts - 1)
+            raise Hold(result["reason"], True)
         if result["decision"] == "RETRY" and attempts < MAX_ATTEMPTS:
             result = None
         else:
@@ -215,6 +219,7 @@ def main():
         cmd = scan_command(args)
         with (workspace / "kafka-worker.lock").open("a", encoding="ascii") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            snapshot(args.signatures)
             with closing(journal(workspace / "kafka-worker.sqlite3")) as db:
                 consumer, producer = clients(client_config(args.kafka_config))
                 try:
@@ -230,6 +235,9 @@ def main():
                     consumer.close()
     except KeyboardInterrupt:
         return 0
+    except Hold as error:
+        print(f"worker deferred: {error.reason}", file=sys.stderr)
+        return 1
     except Exception as error:
         print(f"worker stopped: {type(error).__name__}", file=sys.stderr)
         return 1

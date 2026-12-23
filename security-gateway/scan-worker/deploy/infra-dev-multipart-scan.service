@@ -1,0 +1,33 @@
+[Unit]
+Description=Commerce Foundry dev multipart scan worker
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+PartOf=docker.service
+
+[Service]
+Type=simple
+User=infra-dev-multipart-scan
+Group=infra-dev-multipart-scan
+SupplementaryGroups=docker
+StateDirectory=infra-dev-multipart-scan
+StateDirectoryMode=0700
+EnvironmentFile=/etc/infra-dev-multipart-scan/worker.env
+Environment=MULTIPART_SCAN_SERVICE=commerce-foundry-dev
+WorkingDirectory=/var/lib/infra-dev-multipart-scan
+ExecStart=/opt/infra-dev-multipart-scan/venv/bin/python -B /opt/infra-dev-multipart-scan/infra/security-gateway/scan-worker/kafka_worker.py \
+    --workspace=${STATE_DIRECTORY} --kafka-config=${SCAN_KAFKA_CONFIG} --mc-config=${SCAN_MC_CONFIG} \
+    --signatures=${SCAN_SIGNATURES} --bucket=${SCAN_BUCKET} --network=${SCAN_NETWORK} \
+    --mc-image=${SCAN_MC_IMAGE} --scanner-image=${SCAN_SCANNER_IMAGE}
+ExecStopPost=/bin/sh /opt/infra-dev-multipart-scan/infra/security-gateway/scan-worker/deploy/stop-containers.sh commerce-foundry-dev
+Restart=on-failure
+RestartSec=60s
+TimeoutStopSec=60s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target
