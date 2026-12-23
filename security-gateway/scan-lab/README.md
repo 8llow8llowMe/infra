@@ -64,3 +64,5 @@ bash security-gateway/scan-lab/run-kafka-handoff.sh infra-scan-lab:local "$HOME/
 브로커는 호스트 포트를 게시하지 않고 자체 loopback만 사용한다. 상품 서비스와 같은 키·봉투 형식의 합성 메시지 세 건을 실제 Kafka에 넣고 순서대로 소비한다. 정상 PNG는 디코딩과 악성코드 검사 통과, 길이 불일치는 `size`, 세션에 속하지 않는 객체 키는 `invalid-event`가 정상 결과다. 파일은 실습 중 만든 로컬 격리 디렉터리에서 읽는다. 시험은 임시 브로커와 파일을 정리하며, 상시 Worker의 MinIO 접근, 오프셋·재시도·DLT 처리와 `READY` 전이는 후속 검증 범위다.
 
 2026-12-23 x86 백엔드에서 송수신 키와 본문이 바이트 단위로 일치했고, 최신 서명 스냅샷으로 `clean`, `size`, `invalid-event`를 각각 확인했다. 시험 전후 기존 컨테이너 16개의 ID와 이름이 일치했다.
+
+실제 MinIO 격리 객체를 읽고 검사하는 실행 절차는 [격리 업로드 단건 검사](../scan-worker/README.md)에 있다.
