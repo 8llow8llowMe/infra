@@ -29,8 +29,34 @@ docker build -f security-gateway/scan-worker/deploy/Dockerfile.mc \
   -t infra-multipart-scan-mc:20250813 security-gateway/scan-worker/deploy
 ```
 
-5. 실행 계정과 Docker 네트워크를 준비하고 `worker.env.example`을 `/etc/infra-dev-multipart-scan/worker.env`로 설치한다. 빌드한 mc·검사 이미지의 검증된 참조 값을 넣는다. Kafka JSON과 MinIO 설정 디렉터리는 Worker 소유로 전달하며, 부모 런타임 디렉터리는 0700, 자격증명이 있는 JSON은 0600으로 설정한다. 기존 MinIO HTTPS 엔드포인트를 사용한다.
+5. 실행 계정과 Docker 네트워크를 준비하고 `worker.env.example`을 `/etc/infra-dev-multipart-scan/worker.env`로 설치한다. 빌드한 mc·검사 이미지의 검증된 참조 값을 넣는다. Kafka JSON과 MinIO 설정 디렉터리는 Worker 소유로 전달하며, 부모 런타임 디렉터리는 0700, 자격증명이 있는 JSON은 0600으로 설정한다. MinIO 설정 아래에 `share/`와 `certs/CAs/`를 Worker 소유의 0700으로 만든 뒤 설정 디렉터리를 읽기 전용으로 연결한다. 기존 MinIO HTTPS 엔드포인트를 사용한다.
 6. 세 unit을 `/etc/systemd/system/`에 설치하고 `systemd-analyze verify`와 타이머 일정을 확인한다. 먼저 `infra-dev-multipart-signatures.service`를 실행해 서명 스냅샷을 확인한다. 이어 타이머와 Worker를 활성화한다. 상품 서비스의 검사 요청 발행은 꺼 둔 상태에서 합성 dev 객체로 통과·거부, DLT, 재시작 후 오프셋과 SQLite 복구를 검증한다. 기존 브로커와 상품 서비스의 health를 확인한다.
+
+### 호스트에 ensurepip가 없을 때
+
+관리자 소유의 배치 디렉터리에서 pip 없는 venv를 만들고, CPython 3.12 컨테이너를 한 번 실행해 고정된 wheel을 venv에 설치한다. 컨테이너의 마운트 범위는 의존성 파일과 대상 site-packages로 제한한다.
+
+```bash
+release=/opt/infra-dev-multipart-scan
+python3 -m venv --without-pip "$release/venv"
+site=$("$release/venv/bin/python" -c 'import sysconfig; print(sysconfig.get_path("purelib"))')
+requirements="$release/infra/security-gateway/scan-worker/requirements-kafka.txt"
+docker run --rm --cpus 1 --memory 384m --pids-limit 80 \
+  --mount "type=bind,src=$site,dst=/wheelhouse" \
+  --mount "type=bind,src=$requirements,dst=/requirements.txt,readonly" \
+  python:3.12-slim python -m pip install --only-binary=:all: --require-hashes \
+    --no-cache-dir --target /wheelhouse -r /requirements.txt
+"$release/venv/bin/python" -c 'import confluent_kafka; print(confluent_kafka.__version__)'
+```
+
+서명 스냅샷은 Docker 소켓에 접근하는 systemd 서비스 계정으로 확인한다. 별도로 검사할 때는 다음처럼 unit의 보조 그룹을 함께 지정한다.
+
+```bash
+sudo systemd-run --quiet --wait --collect \
+  -p User=infra-dev-multipart-scan -p Group=infra-dev-multipart-scan -p SupplementaryGroups=docker \
+  /usr/bin/python3 -B /opt/infra-dev-multipart-scan/infra/security-gateway/scanner-signatures/snapshot.py \
+  check /var/lib/infra-dev-multipart-signatures
+```
 
 ## 격리 검증 결과
 
@@ -38,6 +64,15 @@ docker build -f security-gateway/scan-worker/deploy/Dockerfile.mc \
 - 해시 고정 mc 이미지를 빌드하고 실행했다. Worker 소유 라벨과 작업 이름이 모두 일치하는 컨테이너만 정리되는 것을 확인했다.
 - Kafka 4.3.1 격리 브로커의 StandardAuthorizer에서 Worker 리터럴 리소스 5개에 ACL을 부여·회수하고 별도 계정의 ACL이 유지되는 것을 확인했다.
 - 요청 처리·서명 장애 이월 단위 시험 8건과 Kafka 트랜잭션 통합 시험 1건이 통과했다. 시험 종료 후 기존 컨테이너 16개의 ID와 이름이 일치했다.
+
+## 공유 dev 적용 기록
+
+2026-12-23에 `c94c277`을 x86 백엔드에 적용했다. 기존 공유 브로커 3대에 dev 결과 토픽 1개를 추가하고, Worker 전용 Kafka 및 MinIO 계정과 dev Vault 항목을 준비했다. 결과 토픽은 파티션 3개, 복제 3개, 보존 7일이며 전체 ISR을 확인했다. Worker 서비스와 서명 갱신 타이머는 활성화했고, 개발 상품 서비스의 검사 발행은 `false`로 확인했다.
+
+- ClamAV 서명 스냅샷 daily 28220을 읽기 전용으로 검증했다.
+- 합성 PNG 1건이 MinIO에서 검사기로 전달돼 원본과 SHA-256이 일치했고, Kafka 결과는 `PASS`였다. 요청 파티션의 커밋된 다음 오프셋이 1, lag는 0이었다. Worker 재시작 후 `read_committed` 기준 결과 1건과 DLT 0건을 확인했고 합성 객체를 정리했다.
+- Worker MinIO 계정은 버킷 목록·다른 버킷 조회·쓰기·삭제에서 접근이 거부됐다. 기존 Kafka 브로커 3대와 개발 상품 서비스는 정상 상태를 확인했다.
+- 복구 기록은 Kafka 호스트의 `~/backups/infra84-dev-c94c277/kafka/`, MinIO 호스트의 `~/backups/infra84-dev-c94c277/minio/`, Worker 호스트의 `/var/backups/infra84-dev-c94c277/`에 보관했다.
 
 ## 중단과 복구
 
