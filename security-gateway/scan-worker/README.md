@@ -45,6 +45,8 @@ python3 security-gateway/scan-worker/scan_job.py \
 
 ## 개발 환경 적용 계획
 
+서비스, 서명 갱신 타이머, dev 권한 적용 및 복구 순서는 [상시 배치 절차](deploy/README.md)에 있다.
+
 ### Kafka 토픽과 계정
 
 | 역할 | 개발 리소스 | Worker 권한 |

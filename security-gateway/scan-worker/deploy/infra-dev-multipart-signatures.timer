@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh Commerce Foundry dev multipart scanner signatures
+
+[Timer]
+OnCalendar=*-*-* 00,06,12,18:00:00
+RandomizedDelaySec=10m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

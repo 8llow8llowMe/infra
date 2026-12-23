@@ -24,6 +24,7 @@ HARDEN = (
     "--rm", "--pull", "never", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
     "--log-driver", "none", "--cpus", "1",
 )
+SERVICE_LABEL = "io.commerce-foundry.multipart-scan.service"
 
 
 class Hold(Exception):
@@ -89,10 +90,15 @@ def mount(source, target):
     return ["--mount", f"type=bind,src={source},dst={target},readonly"]
 
 
+def service_label():
+    service = os.environ.get("MULTIPART_SCAN_SERVICE")
+    return ["--label", f"{SERVICE_LABEL}={service}"] if service else []
+
+
 def download(args, config, session, size, target):
     name = f"multipart-read-{uuid4().hex}"
     cmd = [
-        "docker", "run", *HARDEN, "--name", name, "--memory", "128m", "--memory-swap", "128m", "--pids-limit", "64",
+        "docker", "run", *HARDEN, *service_label(), "--name", name, "--memory", "128m", "--memory-swap", "128m", "--pids-limit", "64",
         "--network", args.network, "--user", f"{os.getuid()}:{os.getgid()}", "--tmpfs", "/tmp:rw,noexec,nosuid,size=16m",
         *mount(config, "/run/minio"), args.mc_image, "--config-dir", "/run/minio", "--no-color", "--quiet",
         "cat", f"quarantine/{args.bucket}/quarantine/{session}",
@@ -142,7 +148,7 @@ def snapshot(root):
 def inspect_file(args, database, target, mime):
     name = f"multipart-scan-{uuid4().hex}"
     cmd = [
-        "docker", "run", *HARDEN, "--name", name, "--memory", "3584m", "--memory-swap", "3584m",
+        "docker", "run", *HARDEN, *service_label(), "--name", name, "--memory", "3584m", "--memory-swap", "3584m",
         "--pids-limit", "96", "--network", "none", "--user", f"{os.getuid()}:{os.getgid()}",
         "--tmpfs", "/tmp:rw,noexec,nosuid,size=128m", "--entrypoint", "/usr/bin/python3",
         *mount(database, "/var/lib/clamav"), *mount(target, "/scan/input"),

@@ -1,0 +1,20 @@
+[Unit]
+Description=Commerce Foundry dev multipart scanner signature refresh
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=infra-dev-multipart-scan
+Group=infra-dev-multipart-scan
+SupplementaryGroups=docker
+StateDirectory=infra-dev-multipart-signatures
+StateDirectoryMode=0700
+ExecStart=/usr/bin/python3 -B /opt/infra-dev-multipart-scan/infra/security-gateway/scanner-signatures/snapshot.py refresh ${STATE_DIRECTORY}
+TimeoutStartSec=360s
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
