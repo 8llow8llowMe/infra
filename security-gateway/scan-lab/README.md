@@ -44,3 +44,23 @@ x86 백엔드 호스트의 저부하 시간에 위 예산으로 ClamAV 1.5.5와 
 - Kafka 원본과 DLT는 기존 네이밍을 따라 `commerce-foundry.<env>.product.multipart-upload-scan-requested`와 그 `.dlt`로 제안한다. 그룹은 `commerce-foundry.<env>.product.multipart-scan-worker`로 환경을 구분한다. 이벤트 계약이 머지된 뒤 공식 토픽 목록을 기준으로 등록한다. 중복 키는 업로드 ID와 검사 정책 버전을 사용한다. [Commerce Foundry Kafka 운영 가이드](../../kafka/README.md#공유-kafka의-commerce-foundry-환경-분리)
 - MinIO Worker 계정은 자기 환경의 격리 Prefix 읽기, 승인 Prefix 쓰기와 복사 결과 확인만 허용한다. 격리 삭제와 만료 조각 abort는 별도 정리 계정에서 담당한다. 승인 복사와 검증 후에만 앱이 `READY`로 기록한다. 브로커나 Worker 장애를 사용자 다운로드 허용으로 신호하지 않는다.
 - 검사 시간, 검사 오류·타임아웃·한도 초과, DB 나이, 큐 대기 시간·lag·DLT, 스테이징 파일시스템 여유량과 작업 동시성을 기록한다. 파일명, 객체 키, 서명 URL, 사용자 ID는 지표 라벨에 넣지 않는다. 상시 배치 전 운영 부하와 비교하고, 문제가 발생하면 컨슈머를 중지해 격리를 보존한다.
+
+## dev Kafka 검사 요청 준비
+
+- 기준은 [상품 서비스 검사 요청 계약](https://github.com/8llow8llowMe/commerce-foundry/pull/1849)이다. 토픽과 DLT는 `commerce-foundry.dev.product.multipart-upload-scan-requested` 및 `.dlt`이며, 각각 파티션 3개, 복제 3개, 보존 7일이다. 그룹은 `commerce-foundry.dev.product.multipart-scan-worker`다.
+- Commerce Foundry의 `sh docker/kafka/create-topics.sh dev` 출력에서 두 줄을 검토한 후 기존 [환경별 토픽 적용 스크립트](../../kafka/apply-commerce-foundry-topics.sh)에 전달한다. 기존 dev 계정의 접두사 ACL과 현재 브로커 health를 확인하고, 적용 후 세 파티션 각각의 ISR 3개와 보존 설정을 확인한다. 기존 접두사 ACL이 원본·DLT 토픽과 그룹을 포함하면 ACL 추가 없이 진행한다.
+- 2026-12-23 공유 Kafka에 dev 토픽 두 개를 등록했다. 적용 전 토픽과 관련 ACL은 Kafka 관리 호스트의 `~/backups/infra-20261223/kafka-multipart-scan-112841/`에 보존했다. 적용 후 두 토픽의 모든 ISR과 브로커 3대의 health를 확인했다. 상품 서비스 dev 자격증명으로 TLS 접속해 두 토픽의 메타데이터와 빈 오프셋을 조회했고, 같은 접속의 토픽 목록에 prod 토픽이 표시되지 않았다. 상품 서비스의 검사 요청 발행은 꺼진 상태에서 점검했다.
+- 활성화 전 별도 제한 Worker 계정, MinIO 사설 객체 읽기, 결과 저장과 커밋 순서, 재시도·DLT를 함께 검증한다. 문제가 생기면 발행 플래그를 끄고 Worker를 중지한다. 토픽, 오프셋, 격리 객체는 보존한다.
+
+## 격리 Kafka 전달 시험
+
+x86 개발 검증 호스트에서 자원 여유를 확인한 후, 위 실습과 같은 스캐너 이미지 및 [유효한 ClamAV 서명 스냅샷](../scanner-signatures/README.md)을 준비한다. Kafka 이미지와 스캐너 이미지를 로컬에 준비한 뒤 아래 명령을 실행한다.
+
+```bash
+docker pull apache/kafka:4.3.1
+bash security-gateway/scan-lab/run-kafka-handoff.sh infra-scan-lab:local "$HOME/.local/share/multipart-scanner-db"
+```
+
+브로커는 호스트 포트를 게시하지 않고 자체 loopback만 사용한다. 상품 서비스와 같은 키·봉투 형식의 합성 메시지 세 건을 실제 Kafka에 넣고 순서대로 소비한다. 정상 PNG는 디코딩과 악성코드 검사 통과, 길이 불일치는 `size`, 세션에 속하지 않는 객체 키는 `invalid-event`가 정상 결과다. 파일은 실습 중 만든 로컬 격리 디렉터리에서 읽는다. 시험은 임시 브로커와 파일을 정리하며, 상시 Worker의 MinIO 접근, 오프셋·재시도·DLT 처리와 `READY` 전이는 후속 검증 범위다.
+
+2026-12-23 x86 백엔드에서 송수신 키와 본문이 바이트 단위로 일치했고, 최신 서명 스냅샷으로 `clean`, `size`, `invalid-event`를 각각 확인했다. 시험 전후 기존 컨테이너 16개의 ID와 이름이 일치했다.
