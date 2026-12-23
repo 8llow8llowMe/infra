@@ -1,6 +1,6 @@
 # 격리 업로드 단건 검사
 
-`scan_job.py`는 상품 서비스의 [검사 요청 봉투](https://github.com/8llow8llowMe/commerce-foundry/pull/1849) 한 건을 받아 MinIO 격리 객체를 내려받고 검사 결과를 JSON으로 출력한다. Kafka 소비 루프, 오프셋 커밋, DLT 발행, 앱 상태 갱신은 각각 결과를 사용하는 단계에서 연동한다.
+`scan_job.py`는 상품 서비스의 [검사 요청 봉투](https://github.com/8llow8llowMe/commerce-foundry/pull/1849) 한 건을 받아 MinIO 격리 객체를 내려받고 검사 결과를 JSON으로 출력한다. `kafka_worker.py`는 개발 환경의 요청을 소비하고 검사 결과 또는 DLT를 입력 오프셋과 함께 커밋한다.
 
 ## 실행 환경과 권한
 
@@ -33,7 +33,7 @@ python3 security-gateway/scan-worker/scan_job.py \
 | `REJECT` | 메시지 계약, 크기, MIME, 미디어 정책 또는 검사 결과가 일치하지 않았다. 파일을 격리에 유지한다. |
 | `RETRY` | 서명 부재·만료, 저장소 읽기 장애, 자원·시간 제한 또는 판독 불완전으로 판정할 수 없다. 파일을 격리에 유지한다. |
 
-결과의 정책 버전은 현재 `1`이다. 이미지 형식은 JPEG·PNG·WebP, 영상은 MP4이며 앱과 같은 800 MiB·1 GiB 상한을 적용한다. 검사 단계는 단일 영상 스트림과 MP4의 오디오 스트림을 디코딩한다. 픽셀 상한은 4,000만, 입력 다운로드 기한은 150초, 검사 컨테이너 기한은 320초다. 다음 Kafka 연동은 세션과 정책 버전으로 결과를 중복 처리하고, 결과 또는 DLT를 확정한 뒤 오프셋을 커밋해야 한다. 앱은 검사한 바이트와 게시한 바이트가 일치함을 확인한 뒤 `READY`를 기록한다.
+결과의 정책 버전은 현재 `1`이다. 이미지 형식은 JPEG·PNG·WebP, 영상은 MP4이며 앱과 같은 800 MiB·1 GiB 상한을 적용한다. 검사 단계는 단일 영상 스트림과 MP4의 오디오 스트림을 디코딩한다. 픽셀 상한은 4,000만, 입력 다운로드 기한은 150초, 검사 컨테이너 기한은 320초다. 앱은 검사한 바이트와 게시한 바이트가 일치함을 확인한 뒤 `READY`를 기록한다.
 
 ## 격리 시험 결과
 
@@ -45,4 +45,37 @@ python3 security-gateway/scan-worker/scan_job.py \
 
 ## 개발 환경 적용 계획
 
-공유 환경에 붙일 때 개발 환경 전용 MinIO 읽기 정책, Worker Kafka 계정·정확한 토픽과 그룹 ACL, Vault 공급 경로를 검토하고 순서대로 적용한다. 적용 전 대상 정책과 ACL을 기록한다. 중단 시 Worker를 멈추고 검사 이벤트 발행을 끈 뒤 전용 계정을 비활성화한다. 격리 객체, Kafka 토픽과 오프셋은 보존한다. 진행 상태는 [Infra #84](https://github.com/8llow8llowMe/infra/issues/84)에 기록한다.
+### Kafka 토픽과 계정
+
+| 역할 | 개발 리소스 | Worker 권한 |
+| --- | --- | --- |
+| 요청 | `commerce-foundry.dev.product.multipart-upload-scan-requested` | 토픽 Read·Describe |
+| 결과 | `commerce-foundry.dev.product.multipart-upload-scan-result` | 토픽 Write·Describe |
+| DLT | `commerce-foundry.dev.product.multipart-upload-scan-requested.dlt` | 토픽 Write·Describe |
+| 소비 그룹 | `commerce-foundry.dev.product.multipart-scan-worker` | 그룹 Read·Describe |
+| 트랜잭션 | `commerce-foundry.dev.product.multipart-scan-worker.v1` | TransactionalId Write·Describe |
+
+위 ACL은 정확한 리터럴 리소스에 부여한다. Kafka 전용 계정과 기존 dev MinIO 읽기 계정을 Worker 전용 Vault 공급 경로로 연결한다. 도입 전 결과 토픽을 선언하고 브로커에 만들며, 결과를 읽는 클라이언트는 `read_committed`를 사용한다. [Apache Kafka ACL](https://kafka.apache.org/43/security/authorization-and-acls/) · [Confluent 트랜잭션 API](https://docs.confluent.io/platform/current/clients/confluent-kafka-python/html/index.html)
+
+### 실행과 검증
+
+Linux x86-64의 glibc 2.28 이상, CPython 3.12 가상 환경에 해시를 고정한 Kafka 클라이언트를 설치한다. Kafka 설정은 실행 계정만 읽는 JSON 파일로 공급한다. 허용하는 키는 `bootstrap.servers`, `sasl.username`, `sasl.password`, `ssl.ca.location`이다. 연결에는 SASL_SSL, SCRAM-SHA-512, CA 및 호스트 이름 검증을 사용한다.
+
+```bash
+python -m pip install --only-binary=:all: --require-hashes -r security-gateway/scan-worker/requirements-kafka.txt
+python security-gateway/scan-worker/kafka_worker.py \
+  --workspace "$SCAN_WORKSPACE" --kafka-config "$SCAN_KAFKA_CONFIG" \
+  --mc-config "$SCAN_MC_CONFIG" --signatures "$SCAN_SIGNATURES" \
+  --bucket "$SCAN_BUCKET" --network "$SCAN_NETWORK" \
+  --mc-image "$SCAN_MC_IMAGE" --scanner-image multipart-scan-worker:local
+```
+
+Worker는 한 호스트에서 한 인스턴스로 시작하며, 재시작 시 같은 전용 작업 디렉터리와 Kafka 트랜잭션 ID를 사용한다. SQLite는 입력 파티션별 처리 중 오프셋, 시도 횟수, 검사 판정을 저장한다. 컨테이너 실행을 시작하기 전에 횟수를 저장하며, 검사 중 중단된 시도도 한 건으로 계산한다. 재시도 가능한 요청의 총 시도는 최대 세 번이며 2초·4초 대기 후 재시도한다. 결과 또는 DLT와 다음 입력 오프셋을 한 Kafka 트랜잭션으로 커밋하고, 커밋이 끝난 뒤 SQLite의 해당 입력 상태를 정리한다.
+
+검사 통과·거부는 결과 토픽에 세션 UUID 키로 발행한다. 결과에는 `sourceEventId`, `sessionId`, `policyVersion`, 판정과 사유가 들어가며, 통과한 경우에만 파일 해시·길이·MIME을 추가한다. 같은 소스 이벤트가 별도 Kafka 오프셋으로 다시 들어오면 결과를 다시 만들 수 있으므로 앱은 세션 UUID와 정책 버전으로 중복을 처리한다. DLT는 잘못된 봉투 또는 시도 소진을 기록하며 원본 토픽·파티션·오프셋과 정해진 사유 코드로 운영자가 보존 기간 안에 재조회할 수 있다.
+
+로컬에서는 `python -B -m unittest discover -s security-gateway/scan-worker -p 'test_*.py'`를 실행한다. Kafka 시험은 세 토픽을 만들 수 있는 폐기용 Kafka 4.3.1 브로커와 동일한 루프백 네임스페이스에서 `SCAN_WORKER_ISOLATED_KAFKA=1`로 실행한다. 이 시험은 결과를 전송한 뒤 트랜잭션을 중단하고, `read_committed` 결과와 입력 오프셋이 함께 복구되는지 검사한다. 검사 응답을 제어해 정상 판정, 재시작 후 재시도 소진, 잘못된 이벤트와 유효한 거부 판정을 검증한다.
+
+2026-12-23 x86 격리 브로커에서 단위 시험 7건과 Kafka 통합 시험 1건이 통과했다. 전송 뒤 트랜잭션을 취소했을 때 결과와 오프셋이 커밋되지 않았으며, 재기동 뒤 SQLite에 저장한 판정으로 처리했다. 요청 4건이 결과 2건과 DLT 2건으로 확정됐고, 최종 입력 오프셋은 4였다. 시험 전후 기존 컨테이너 16개의 ID와 이름이 일치했다.
+
+공유 dev 적용은 R3 단계다. 먼저 기존 정책·ACL을 백업하고, dev 결과 토픽과 Worker 전용 계정·ACL·Vault 경로를 준비한다. 발행 플래그를 끈 상태에서 전용 격리 파일로 긍정·부정 권한과 트랜잭션을 확인한다. 중단 시 Worker를 멈추고 검사 이벤트 발행을 끈 뒤 전용 계정을 비활성화한다. SQLite, 격리 객체, Kafka 토픽과 오프셋은 보존한다. 앱의 결과 소비와 `READY` 전이는 [Infra #84](https://github.com/8llow8llowMe/infra/issues/84)에 남아 있다.
