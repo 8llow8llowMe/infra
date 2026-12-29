@@ -194,3 +194,16 @@ Open WebUI에서 `403 Forbidden`이 보이면 [config/settings.yml](config/setti
 
 - SearXNG Docker 문서: https://docs.searxng.org/admin/installation-docker
 - Open WebUI SearXNG 문서: https://docs.openwebui.com/features/web-search/searxng/
+
+## 검색 엔진 선택
+
+기본 엔진(brave, duckduckgo, startpage)은 자주 차단돼 일반 검색 결과가 0개가 될 수 있다. 그래서 `naver news`, `duckduckgo news`, `bing news`를 일반 검색에도 넣고 `mwmbl`을 켰다. `bing`은 2026-12-29에 검색어와 무관한 결과를 돌려줘 켜지 않았다.
+
+결과가 이상하면 막힌 엔진부터 확인한다.
+
+```bash
+curl -s -G http://127.0.0.1:8080/search --data-urlencode "q=한국은행 기준금리" -d format=json \
+  | jq '{results: (.results | length), unresponsive_engines}'
+```
+
+설정을 바꾼 뒤에는 `docker restart searxng`로 적용한다.

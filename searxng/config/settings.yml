@@ -25,3 +25,18 @@ outgoing:
   max_request_timeout: 15.0
   pool_connections: 100
   pool_maxsize: 20
+
+# 기본 엔진(brave, duckduckgo, startpage)은 자주 차단돼 일반 검색이 비어 버린다.
+# 뉴스 엔진을 일반 검색에도 넣는다. bing 은 검색어와 무관한 결과를 돌려줘 켜지 않는다.
+engines:
+  - name: naver news
+    disabled: false
+    categories: [general, news]
+  - name: duckduckgo news
+    disabled: false
+    categories: [general, news]
+  - name: bing news
+    disabled: false
+    categories: [general, news]
+  - name: mwmbl
+    disabled: false
