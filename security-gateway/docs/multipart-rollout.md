@@ -68,13 +68,34 @@ Jenkins 상품 서비스 dev 빌드 #272에서 전용 Kafka 계정으로 배포�
 - **1 GiB MP4.** 64×64, 1초 무음 영상에 free-space 박스로 전송 바이트를 맞췄다. 32개 조각 중 두 번째 조각을 중단한 뒤 첫 번째 조각을 다시 보내지 않고 재개했다. 브라우저 전송·조립은 280초, 조립 완료 후 `READY`까지는 246초였다. DB 승인 SHA-256은 합성 원본과 일치했고 격리·승인 경로 익명 조회는 403이었다. 검사 요청·결과 DLT는 0건, dev 상품은 재시작 0회 및 healthy였다. [미디어 컨테이너의 free-space 구조](https://developer.apple.com/documentation/quicktime-file-format/skip_atom)
 - **800 MiB 정적 PNG.** 128×128 PNG의 보조 청크로 용량을 맞춘 합성 파일이 약 52초 뒤 `media-policy`로 거부됐다. 같은 픽셀의 소형 PNG는 `ffprobe`에서 128×128로 읽혔다. 800 MiB 파일은 프로브가 종료 코드 0을 반환했지만 크기가 0×0이었다. 800 MiB APNG 후보도 MIME 판정 단계에서 거부됐다. 같은 형식의 소형 대조군은 `image/apng`로 식별된다. 800 MiB 이미지의 승인 기준은 지원할 대표 이미지와 디코더 동작을 확인한 뒤 확정한다. [PNG 청크 명세](https://www.w3.org/TR/png-3/)
 
-후속 후보 스캐너는 같은 800 MiB 정적 PNG 원본을 52.4초에 `clean`으로 판정했다. dev Worker를 후보 릴리스로 교체하고 테스트 계정에서 800 MiB를 예약할 수 있게 된 뒤, 새 브라우저 세션으로 업로드부터 `scanStatus=READY`까지 검증한다. 위 1 GiB 영상 시험 후 기존 세션들이 약 2.78 GiB를 사용해 해당 계정의 3 GiB quota에는 800 MiB를 추가로 예약할 여유가 없다. 완료 세션의 보존과 quota 회수 기준은 정한 뒤 별도로 적용한다.
+후속 후보 스캐너는 같은 800 MiB 정적 PNG 원본을 52.4초에 `clean`으로 판정했다. dev Worker에 #131의 이미지 `13d92f0`을 적용하고 Worker와 서명 갱신 타이머가 실행 중임을 확인했다. [dev 배포 기록](https://github.com/8llow8llowMe/infra/issues/84#issuecomment-8174347163)
+
+### 동일 릴리스의 브라우저 재검증
+
+1. dev 상품 컨테이너의 이름·헬스, Worker의 검사 이미지 태그, 업로드·발급·검사 요청·결과 소비 플래그를 확인한다. 사용자별 예약량과 환경 합계도 확인한다. 2026-12-29 dev DB 조회에서 시험 계정 예약량은 2,848 MiB, 한도는 3,072 MiB였다. 추가 800 MiB 요청은 세션 생성 단계에서 HTTP 409였다.
+2. 재시험은 검증된 별도 시험 계정이나 한시적인 dev 한도로 진행한다. 한도를 바꿀 때에는 기존 Vault 키의 존재 여부와 KV 버전을 기록하고 `kv/commerce-foundry/backend/dev/env`에서 `MULTIPART_UPLOAD_OWNER_MAX_BYTES` 한 키만 CAS로 바꾼다. Jenkins 상품 서비스 `develop` 잡에서 기존에 검증한 SHA를 고정해 배포한다. 시험 성공 여부와 관계없이 키를 원래 상태로 복원하고 같은 SHA로 재배포한 뒤 컨테이너 한도와 헬스를 대조한다.
+3. dev 어드민의 `/displays/multipart-lab`에서 838,860,800바이트의 정적 PNG를 새 세션으로 시작한다. 32 MiB 조각 25개와 완료 응답 `UPLOADED`, 같은 세션 조회의 `scanStatus=READY`를 기록한다. 승인 DB 해시와 원본 SHA-256을 맞추고 익명 접근과 같은 완료 요청의 재전송 결과를 확인한다. 검증 화면의 승인 상태는 세션 조회 응답으로 확인한다. 전시 미리보기 연결은 별도 기능이다. [상품 업로드 계약](https://github.com/8llow8llowMe/commerce-foundry/blob/develop/backend/docs/display-media-upload-guide.md)
+
+2026-12-29 상품 서비스 커밋 `3b5119e34`와 Worker 이미지 `13d92f0`으로 재검증했다.
+
+- dev 상품 Jenkins 빌드 #275에서 4 GiB 한도로 시험했다. 128×128 합성 PNG의 25개 조각이 성공했다. 세션 시작부터 `UPLOADED`까지 86.6초, 이후 `READY`까지 151.4초였다. dev DB의 승인 SHA-256은 원본과 일치했고, 격리 원본과 승인 사본 모두 익명 GET 403이었다.
+- 별도 소형 합성 PNG는 조립·검사 후 `READY`였다. 브라우저에서 같은 완료 요청을 재전송한 응답은 200과 `READY`였고, 익명 원본·승인본 조회는 모두 403이었다.
+- 시험 직후 Vault의 임시 키를 제거하고 동일 SHA를 Jenkins 빌드 #276으로 재배포했다. 실행 중인 dev 컨테이너의 한도가 3 GiB로 복귀했고 헬스 정상, 재시작 0회, 검사 요청·결과 플래그 활성 상태를 확인했다.
+- 격리된 루프백 Kafka 4.3.1에서 Worker 시험 5개를 통과했다. 검사 직후 오프셋 커밋을 중단하고 재시작해 저장된 결과를 이어서 처리했다. 재시도 도중 재시작, 잘못된 레코드의 DLT, 다음 입력 오프셋, 커밋된 결과의 중복 부재를 확인했다.
 
 ### 미완료 조각 회수
 
 - storage에서 실행 중인 MinIO `RELEASE.2025-06-13T11-33-47Z`와 같은 이미지로 임시 인스턴스를 띄웠다. 일반 객체 만료 규칙은 등록·조회됐고, 버킷별 `AbortIncompleteMultipartUpload` 규칙은 400 `InvalidArgument`였다. 조각 SHA-256이 `ListParts`까지 유지됐고, 명시적 Abort 후 진행 중 업로드가 0건이었다. [MinIO S3 호환성](https://docs.min.io/aistor/developers/s3-api-compatibility/)
 - storage의 실제 전역 설정은 미완료 업로드 만료 24시간, 정리 주기 6시간이었다. 격리 인스턴스에서만 5초·2초로 설정해 약 6초 뒤 미완료 업로드가 회수되는 것을 확인했다. [MinIO 전역 만료 설정](https://docs.min.io/aistor/reference/aistor-server/settings/core/)
 - dev 어드민의 취소 경로에서 올려 둔 조각 1개가 사라지고 세션이 `CANCELED`로 전환돼 예약량 집계에서 제외되는 것을 확인했다. 앱의 30초 주기 정리는 열린 세션의 만료·취소를 다룬다. 이미 조립된 테스트 객체의 보존 종료 및 완료 세션 예약량 회수는 별도 정책이 필요하다.
+
+### 완료된 격리 원본의 보존과 quota
+
+- 스토리지와 동일한 Community `RELEASE.2025-06-13T11-33-47Z` 이미지의 임시 인스턴스에서 비버전 시험 객체에 틀린 ETag로 `DELETE If-Match`를 보냈다. 응답은 204였고 이후 HEAD는 404였다. 이 릴리스에 조건부 삭제를 맡기지 않는다. [S3의 조건부 삭제 계약](https://docs.aws.amazon.com/AmazonS3/latest/API/API_DeleteObject.html)
+- 같은 릴리스에서 버킷 수명주기 규칙을 `quarantine/` 접두사와 전용 태그의 AND로 구성했다. 격리 내 대상 객체는 HEAD 404가 됐고, 태그 없는 격리 대기 객체와 같은 태그를 붙인 승인 경로 객체는 HEAD 200을 유지했다. 이 시험은 임시 컨테이너와 합성 객체만 사용했다. [S3 수명주기 필터](https://docs.aws.amazon.com/AmazonS3/latest/userguide/intro-lifecycle-filters.html)
+- [Commerce Foundry #1960](https://github.com/8llow8llowMe/commerce-foundry/issues/1960)은 최종 판정 시각과 보존 기간을 확인하고, 격리 원본이 사라진 세션만 정산한다. `READY`의 승인본 바이트는 환경 한도에 계속 포함한다. 최종 판정 시각이 기록되지 않은 기존 세션은 정산 대상에서 제외한다.
+- 2026-12-29 개발 DB에 nullable 검사 확정·회수 시각 컬럼 두 개와 후보 조회 인덱스를 미리 적용했다. 인덱스 유효, quota 행 1개, PostgreSQL 정상 상태를 확인했다. 기존 스키마와 적용 SQL은 개발 DB 호스트의 접근 제한 백업에 보관했다. 앱 코드와 정산 활성화는 별도 단계다.
+- dev의 자동 만료를 구성하기 전 검증된 최종 상태에만 태그를 부여하는 작업과 최소 권한을 별도로 검증한다. 기존 규칙을 내보내 비교하고 승인 경로와 태그 없는 원본이 보존되는지 확인한다. 규칙 비활성화는 이후 만료를 중단하므로 적용 전에 보존 기간과 시험 범위를 확인한다.
 
 ### 복구
 
