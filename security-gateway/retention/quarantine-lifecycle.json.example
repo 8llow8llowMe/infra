@@ -1,0 +1,17 @@
+{
+  "Rules": [
+    {
+      "ID": "cf-dev-quarantine-eligible-v1",
+      "Status": "Disabled",
+      "Filter": {
+        "And": {
+          "Prefix": "quarantine/",
+          "Tags": [
+            { "Key": "cf-retention", "Value": "eligible-v1" }
+          ]
+        }
+      },
+      "Expiration": { "Days": 1 }
+    }
+  ]
+}

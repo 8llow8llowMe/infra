@@ -98,6 +98,22 @@ Jenkins 상품 서비스 dev 빌드 #272에서 전용 Kafka 계정으로 배포�
 - 2026-12-29 개발 DB에 nullable 검사 확정·회수 시각 컬럼 두 개와 후보 조회 인덱스를 미리 적용했다. 인덱스 유효, quota 행 1개, PostgreSQL 정상 상태를 확인했다. 기존 스키마와 적용 SQL은 개발 DB 호스트의 접근 제한 백업에 보관했다. 앱 코드와 정산 활성화는 별도 단계다.
 - dev의 자동 만료를 구성하기 전 검증된 최종 상태에만 태그를 부여하는 작업과 최소 권한을 별도로 검증한다. 기존 규칙을 내보내 비교하고 승인 경로와 태그 없는 원본이 보존되는지 확인한다. 규칙 비활성화는 이후 만료를 중단하므로 적용 전에 보존 기간과 시험 범위를 확인한다.
 
+#### dev 만료 규칙의 사전 감사
+
+1. [조회 전용 정책 예시](../retention/audit-policy.json.example)의 리소스를 확인된 dev 격리 버킷 ARN 하나로 한정한다. `mc version info`로 버저닝이 설정된 적 없는 상태를 확인한다. 활성화 또는 일시 중지 이력이 있으면 삭제 표시와 실제 원본 버전을 구분할 수 있는 절차부터 준비한다.
+2. 설정을 읽을 수 있는 계정과 접근 제한 경로에서 현재 구성을 내보낸다. `mc ilm rule export`의 기본 출력을 사용한다. 이 릴리스의 `mc`는 규칙이 없는 경우에도 내보내기에 실패할 수 있다. 스토리지의 `NoSuchLifecycleConfiguration`을 별도로 확인한 경우만 `{"Rules":[]}`로 기록한다. 인증·권한·연결 오류는 감사 실패로 처리한다. [MinIO 내보내기 명령](https://docs.min.io/aistor/reference/cli/mc-ilm-rule/mc-ilm-rule-export/)
+
+   ```sh
+   mc version info "$DEV_QUARANTINE_TARGET"
+   mc ilm rule export "$DEV_QUARANTINE_TARGET" > "$LIFECYCLE_EXPORT"
+   python3 security-gateway/scripts/audit-quarantine-lifecycle.py "$LIFECYCLE_EXPORT"
+   ```
+
+3. 감사는 `quarantine/` 또는 `approved/`와 겹치는 활성 객체 규칙, 동일 ID 중복·변경, 형식 오류를 감지한다. 종료 코드 0은 겹치는 활성 규칙이 없고 예시 규칙이 없거나 정확히 비활성이라는 뜻이다. 1은 정책 충돌 또는 개별 규칙 오류, 2는 파일 읽기·JSON·최상위 형식 문제다. 미완료 멀티파트 조각 회수만 하는 유효 규칙은 객체 만료 규칙과 구분한다. 감사 도구는 내보낸 파일만 읽는다.
+4. [비활성 규칙 예시](../retention/quarantine-lifecycle.json.example)는 `quarantine/` 접두사와 `cf-retention=eligible-v1` 태그를 모두 요구한다. `Days=1`은 객체 수정 시각 기준이다. 태깅 이후의 대기 시간을 제공하지 않으므로 검사 확정 시각 기준의 보존 기간은 별도로 검증한다. 예시 전체를 기존 버킷에 덮어쓰면 다른 규칙이 유실될 수 있다. 활성화 전에는 동일 키 교체를 막는 원본 식별자 또는 배타적 쓰기 근거를 확인한다. 이 MinIO 릴리스의 버전 미지정 태그 요청은 최신 객체의 태그 전체를 교체한다. [MinIO 태그 처리 소스](https://github.com/minio/minio/blob/RELEASE.2025-06-13T11-33-47Z/cmd/erasure-object.go#L2073-L2136)
+
+MinIO Community `RELEASE.2025-06-13T11-33-47Z`와 mc `RELEASE.2025-07-21T05-28-08Z`의 임시 인스턴스에서 정책의 두 읽기 작업과 규칙 변경 거부를 검증했다. 도구는 실제 내보내기 JSON의 비활성 예시를 통과시켰고 `approved/v1/`에 적용되는 활성 만료 규칙을 충돌로 감지했다.
+
 ### 복구
 
 - 검사 요청 발행과 결과 소비를 끄고 dev 상품 서비스의 health를 확인한다. 요청이 계속 처리되거나 ACL 변경을 되돌려야 하면 dev Worker를 일시 중지한다.
@@ -106,7 +122,9 @@ Jenkins 상품 서비스 dev 빌드 #272에서 전용 Kafka 계정으로 배포�
 
 ## 운영 활성화 승인에 필요한 준비
 
-2026-12-29 조회에서 prod 상품 Compose의 업로드·발급·검사 발행·결과 소비 플래그는 모두 `false`였다. 공유 Kafka에서 prod 검사 요청·결과 토픽과 DLT를 찾지 못했고, 기존 prod 백엔드 Vault 항목의 메타데이터 조회는 404였다. 운영 쓰기 작업에 앞서 환경별 연결, 계정, 버킷과 ACL을 독립적으로 준비하고 검증한다.
+2026-12-29 재확인에서 점검 대상 호스트의 prod 상품 컨테이너와 검사 Worker, 공유 Kafka의 prod 검사 요청·결과 토픽 및 DLT를 찾지 못했다. Vault의 prod 백엔드 환경과 prod 검사 Worker 경로의 메타데이터 조회는 각각 404였다. 운영 쓰기 작업에 앞서 환경별 연결, 계정, 버킷과 ACL을 독립적으로 준비하고 검증한다.
+
+Commerce Foundry의 운영 `main`은 멀티파트 변경을 포함한 `develop`보다 2,416개 커밋 뒤에 있었다. 운영 첫 릴리스에는 다른 기능과 DDL도 포함되므로 릴리스 범위와 배포 모듈, DB 적용 순서, 초기 운영 자격증명과 복구 기준을 먼저 확정한다.
 
 - **앱과 검사 Worker** 별도 배포 변경에서 opt-in과 중지 절차를 검토한다. 어드민 업로더, 검사 전체 바이트 및 자원 한도, 실패·재시도·DLQ, 격리 객체 접근 제어를 dev에서 검증한다. 게시와 미리보기는 검사 결과가 `READY`일 때 허용한다.
 - **운영 데이터와 자격증명** 운영 DB·quota 기준 행, 운영 전용 비공개 격리 버킷, 앱과 Worker의 별도 계정, `prod` Vault 경로·배포 접근 정책을 검증한다. 전용 운영 업로드 주소·Origin·TLS 인증서 갱신 방법을 확정한다. 개발 버킷·계정·Vault 키는 운영과 분리한다.
