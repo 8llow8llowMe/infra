@@ -35,6 +35,8 @@ python3 security-gateway/scan-worker/scan_job.py \
 
 결과의 정책 버전은 현재 `1`이다. 이미지 형식은 JPEG·PNG·WebP, 영상은 MP4이며 앱과 같은 800 MiB·1 GiB 상한을 적용한다. 검사 단계는 단일 영상 스트림과 MP4의 오디오 스트림을 디코딩한다. 픽셀 상한은 4,000만, 입력 다운로드 기한은 150초, 검사 컨테이너 기한은 320초다. 앱은 검사한 바이트와 게시한 바이트가 일치함을 확인한 뒤 `READY`를 기록한다.
 
+원본 MIME 확인과 ClamAV 검사를 통과한 정적 PNG에서 `ffprobe`가 단일 영상 스트림의 크기를 0×0으로 반환하면 내장 PNG 디코더로 원본을 검증한다. 기존 4,000만 픽셀 상한과 128 MiB 디코딩 메모리 예산을 적용하며, PNG 청크 구조와 CRC를 확인하고 실제 픽셀을 디코딩한다. 애니메이션 PNG는 기존 형식 정책에 따라 거부한다. 별도 환경변수는 필요 없다.
+
 ## 격리 시험 결과
 
 2026-12-23 x86 백엔드에서 기존 스토리지와 같은 MinIO `RELEASE.2025-06-13T11-33-47Z`와 mc `RELEASE.2025-08-13T08-35-41Z`를 공식 태그의 소스로 빌드했다. 시험 전용 TLS, Docker 내부 네트워크, 새 버킷과 읽기 계정으로 검증했다. [MinIO 릴리스](https://github.com/minio/minio/releases/tag/RELEASE.2025-06-13T11-33-47Z) · [mc 릴리스](https://github.com/minio/mc/releases/tag/RELEASE.2025-08-13T08-35-41Z)
@@ -42,6 +44,8 @@ python3 security-gateway/scan-worker/scan_job.py \
 - 정상 PNG·MP4는 `PASS`였으며 결과의 SHA-256이 업로드한 원본과 일치했다.
 - 세션과 다른 키, 크기 초과, MIME 불일치는 각각 `REJECT`였다. 서명 DB 부재, 객체 누락은 `RETRY`였다.
 - 다른 접두사·버킷 읽기, 목록 조회, 쓰기, 삭제를 거부했다. 시험 전후 기존 컨테이너 16개의 ID와 이름이 일치했다.
+
+2026-12-29 x86 후보 이미지에서 838,860,800바이트의 128×128 합성 PNG를 스캔했다. 동일 합성 파일에 대한 이전 스캐너의 결과는 `media-policy`였고, 후보 이미지에서 읽기 전용 ClamAV 서명 스냅숏으로 원본 전체와 디코딩을 검사한 결과는 52.4초에 `clean`이었다. 브라우저에서 업로드해 `READY`까지 확인하는 시험은 [전환 문서](../docs/multipart-rollout.md)에 남겨뒀다.
 
 ## 개발 환경 적용 계획
 

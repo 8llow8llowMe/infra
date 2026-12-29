@@ -68,6 +68,8 @@ Jenkins 상품 서비스 dev 빌드 #272에서 전용 Kafka 계정으로 배포�
 - **1 GiB MP4.** 64×64, 1초 무음 영상에 free-space 박스로 전송 바이트를 맞췄다. 32개 조각 중 두 번째 조각을 중단한 뒤 첫 번째 조각을 다시 보내지 않고 재개했다. 브라우저 전송·조립은 280초, 조립 완료 후 `READY`까지는 246초였다. DB 승인 SHA-256은 합성 원본과 일치했고 격리·승인 경로 익명 조회는 403이었다. 검사 요청·결과 DLT는 0건, dev 상품은 재시작 0회 및 healthy였다. [미디어 컨테이너의 free-space 구조](https://developer.apple.com/documentation/quicktime-file-format/skip_atom)
 - **800 MiB 정적 PNG.** 128×128 PNG의 보조 청크로 용량을 맞춘 합성 파일이 약 52초 뒤 `media-policy`로 거부됐다. 같은 픽셀의 소형 PNG는 `ffprobe`에서 128×128로 읽혔다. 800 MiB 파일은 프로브가 종료 코드 0을 반환했지만 크기가 0×0이었다. 800 MiB APNG 후보도 MIME 판정 단계에서 거부됐다. 같은 형식의 소형 대조군은 `image/apng`로 식별된다. 800 MiB 이미지의 승인 기준은 지원할 대표 이미지와 디코더 동작을 확인한 뒤 확정한다. [PNG 청크 명세](https://www.w3.org/TR/png-3/)
 
+후속 후보 스캐너는 같은 800 MiB 정적 PNG 원본을 52.4초에 `clean`으로 판정했다. dev Worker를 후보 릴리스로 교체하고 테스트 계정에서 800 MiB를 예약할 수 있게 된 뒤, 새 브라우저 세션으로 업로드부터 `scanStatus=READY`까지 검증한다. 위 1 GiB 영상 시험 후 기존 세션들이 약 2.78 GiB를 사용해 해당 계정의 3 GiB quota에는 800 MiB를 추가로 예약할 여유가 없다. 완료 세션의 보존과 quota 회수 기준은 정한 뒤 별도로 적용한다.
+
 ### 미완료 조각 회수
 
 - storage에서 실행 중인 MinIO `RELEASE.2025-06-13T11-33-47Z`와 같은 이미지로 임시 인스턴스를 띄웠다. 일반 객체 만료 규칙은 등록·조회됐고, 버킷별 `AbortIncompleteMultipartUpload` 규칙은 400 `InvalidArgument`였다. 조각 SHA-256이 `ListParts`까지 유지됐고, 명시적 Abort 후 진행 중 업로드가 0건이었다. [MinIO S3 호환성](https://docs.min.io/aistor/developers/s3-api-compatibility/)
