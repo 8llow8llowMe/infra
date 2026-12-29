@@ -1248,3 +1248,21 @@ unset VAULT_TOKEN
 secret-id 회전은 다른 프로젝트와 같이 `docker exec -it vault sh /vault/scripts/rotate-approle-secret.sh jenkins-trading-desk` 후
 Jenkins 폴더 `trading-desk` 의 `trading-desk-vault-secret-id` 를 교체합니다. 옛 secret-id 는 `secret_id_ttl="0"` 이라 저절로 만료되지 않으니,
 교체 뒤 `vault list auth/approle/role/jenkins-trading-desk/secret-id` 의 accessor 로 `vault write auth/approle/role/jenkins-trading-desk/secret-id-accessor/destroy secret_id_accessor=<accessor>` 합니다.
+
+## content-foundry Secret Path
+
+개인용 영상 제작 도구(앱 레포 `shindonggeun/content-foundry`, #127). prod 만 있다. 앱은 Vault 를 직접 읽지 않고 Jenkins 가 만든 env 로만 받는다.
+
+```text
+kv/content-foundry/backend/prod/env    # API compose 가 쓰는 키 — 목록 정본: 앱 레포 docs/infra-integration.md "환경 변수"
+kv/content-foundry/frontend/prod/env   # WEB_PUBLIC_HOST · WEB_BIND_ADDRESS · WEB_PORT
+```
+
+| AppRole · policy | 쓰는 곳 | Jenkins credential (폴더 `content-foundry` 범위) | 읽는 경로 |
+| --- | --- | --- | --- |
+| `jenkins-content-foundry` | 잡 `content-foundry-api` · `content-foundry-web` | `content-foundry-vault-role-id` · `-secret-id` | 위 두 경로(읽기만) |
+| `ui-content-foundry` | Web UI 계정 | — | `kv/content-foundry/*` 관리 |
+
+- 구성은 `scripts/bootstrap-content-foundry.sh`. root 토큰을 넘기는 방법은 trading-desk Bootstrap 과 같다.
+- 값에 작은따옴표 · 역슬래시 · 줄바꿈을 넣지 않는다. 파이프라인이 키 이름만 알리고 멈춘다.
+- `AUTH_MFA_ENCRYPTION_KEY` 를 잃으면 등록한 2단계 인증을 쓸 수 없다. DB 백업과 다른 곳에 따로 보관한다.

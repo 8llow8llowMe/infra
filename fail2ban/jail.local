@@ -85,6 +85,15 @@ logpath  = /var/log/nginx/access.log
 maxretry = 5
 findtime = 15m
 
+# 5. studio.8llow8llowme.com 로그인 · 2단계 인증 실패 (#127) — 사용자가 한 명인 개인 도구다.
+# 인증 코드를 잘못 넣는 실수를 감안해 trading 보다 조금 넉넉하게 둔다. 앱의 시도 제한이 먼저 막는다.
+[nginx-studio-login]
+enabled  = true
+filter   = nginx-studio-login
+logpath  = /var/log/nginx/access.log
+maxretry = 10
+findtime = 15m
+
 # ---------------------------------------------------------------------------
 # 상습범 — 하루에 3번 이상 차단된 IP 는 docker publish 포트 전체를 7일 막습니다.
 # ---------------------------------------------------------------------------

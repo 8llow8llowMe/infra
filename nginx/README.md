@@ -654,3 +654,15 @@ fail2ban `nginx-trading-login`(로그인 401 · 429 반복)은 설정이 이미�
 ### DNS 체크리스트
 
 - `trading` A -> 공개 Nginx 호스트 (가비아, 2026-11-04 등록)
+
+## studio.8llow8llowme.com (content-foundry, #127)
+
+개인용 영상 제작 도구. upstream 은 backend-server 화면 컨테이너 `192.168.0.9:10089` 하나다. 앱이 `X-Forwarded-For` 로 로그인 시도를 세므로 `$remote_addr` 로 덮어쓰는 설정을 바꾸지 않는다.
+
+HTTPS 블록은 주석 상태로 커밋한다. 인증서 파일이 없으면 `nginx -t` 가 실패하고 다른 도메인까지 함께 내려가기 때문이다.
+
+1. DNS A 레코드 `studio.8llow8llowme.com` 을 등록하고 전파를 확인한다.
+2. `git pull` 뒤 `docker exec nginx nginx -t && docker exec nginx nginx -s reload`
+3. `cd ~/infra/certbot && ./init-cert-non-www.sh studio.8llow8llowme.com`
+4. 앱을 배포하고 SSH 터널로 관리자 계정과 2단계 인증 등록을 마친다. **그 전에는 다음으로 가지 않는다.**
+5. HTTPS 블록의 주석을 풀고 2번을 다시 한다. fail2ban 도 reload 해 jail `nginx-studio-login` 을 켠다.

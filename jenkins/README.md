@@ -419,3 +419,12 @@ trading-desk 백엔드 역할별 배포(api · collector · analyst 중 바뀐 �
 
 되돌리기: override 없이 기본 compose 로 `up -d` 하면 마운트가 빠집니다. 그 전에 Jenkins 전역 env `TD_SPLIT_JOBS_ENABLED` 를 지우고
 펜스 아래 `active` 인계가 없는지 확인합니다(앱 레포 `deploy/jenkins/README.md` "중단된 릴리스").
+
+## content-foundry 잡 (#127)
+
+- 앱 레포 `shindonggeun/content-foundry`(**공개**). trading-desk 와 같은 agent 를 함께 쓴다 — API `deploy-backend-prod`, 화면 `deploy-frontend-prod`, CI 확인 `builder`.
+- 폴더 `content-foundry` 아래 멀티브랜치 잡 2개 — `content-foundry-api`(Script Path `Jenkinsfile-api`) · `content-foundry-web`(Script Path `Jenkinsfile-web`).
+  - 소스는 credential 없는 **Git**(`https://github.com/shindonggeun/content-foundry.git`), 브랜치는 **`main` 만**. PR 은 찾지 않는다 — fork 의 Jenkinsfile 이 운영 agent(docker 소켓)에서 돌면 안 된다.
+  - 사람이 **Build with Parameters** 로 시작한 빌드만 배포한다. 브랜치 인덱싱이 띄운 빌드는 NOT_BUILT 로 끝난다.
+- credential 은 폴더 범위 — `content-foundry-vault-role-id` · `content-foundry-vault-secret-id`(Secret text). 배포 lock 은 `content-foundry-prod-deploy`.
+- 첫 배포는 API → 화면 순서. 그다음 `ROLLBACK_DRILL` 로 되돌림을 한 번 시험한다.

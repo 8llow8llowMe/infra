@@ -52,3 +52,22 @@ PROJECT_DB_PASSWORD='<값>' sh scripts/create-project-db.sh trading_desk trading
 
 dev 는 정기 백업을 두지 않습니다. 필요하면 `docker exec postgresql pg_dump -U postgres -Fc commerce_foundry > commerce_foundry.dump`.
 prod 는 전용 서버를 들일 때 일일 `pg_dump` → `storage` MinIO 를 둡니다.
+
+## content-foundry 운영 DB (#127)
+
+trading-desk 처럼 이 인스턴스를 함께 쓰는 예외다. migration 계정과 앱 계정을 나누므로 전용 스크립트로 만든다. 비밀번호는 Vault `kv/content-foundry/backend/prod/env` 에 둔다.
+
+```bash
+# main-server. 두 값을 셸 history 에 남기지 않는다
+read -rs MIGRATOR_PASSWORD; read -rs APP_PASSWORD; export MIGRATOR_PASSWORD APP_PASSWORD
+sh scripts/create-content-foundry-db.sh; unset MIGRATOR_PASSWORD APP_PASSWORD
+```
+
+API 를 처음 띄운 뒤 `REVOKE ALL ON flyway_schema_history FROM content_foundry_app` 을 `content_foundry_prod` 에서 한 번 실행한다.
+
+앱 서버(backend-server)에는 네트워크와 볼륨을 미리 만든다.
+
+```bash
+docker network create --subnet 172.30.0.0/24 content-foundry
+docker volume create content-foundry-chatgpt
+```
