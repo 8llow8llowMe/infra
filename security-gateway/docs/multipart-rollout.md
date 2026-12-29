@@ -41,6 +41,30 @@
 - 공개 MinIO HTTPS 헬스는 200이었다. 개발 버킷의 기존 서명 단일 PUT·CORS·GET을 reload 전후 모두 확인했다. 새 조각 경로는 승인된 Origin의 OPTIONS 204·ETag, 비허용 Origin의 403, 서명된 32 MiB 조각의 원격 크기·ETag·SHA-256을 검증했다. 테스트 업로드와 객체는 정리했다.
 - Vault 개발 백엔드 KV v10에서 `MULTIPART_UPLOAD_PRESIGN_ENDPOINT`만 기존 MinIO HTTPS 주소로 추가해 v11을 확인했다. 앱 발급 플래그와 어드민 검증 화면의 런타임 플래그는 꺼져 있다. 개발 컨테이너 설정을 반영한 뒤 실제 브라우저의 대용량 업로드와 재개를 검증한다.
 
+## 개발 검사 결과 소비 활성화
+
+[Commerce Foundry PR #1947](https://github.com/8llow8llowMe/commerce-foundry/pull/1947)의 승인 상태는 비공개 승인본을 검증한 뒤에만 기록된다. [dev 상품 서비스 자격증명 작업](https://github.com/8llow8llowMe/commerce-foundry/issues/1948)과 아래 권한 변경을 적용한 뒤 브라우저에서 이 경로를 검증한다.
+
+2026-12-29 점검에서 공유 Kafka 브로커 세 대와 dev 상품 서비스는 정상 상태였다. 공유 dev Kafka 계정에 검사 요청·결과 토픽의 `Write` 권한이 있었으며 결과 토픽의 Worker 전용 `Write`도 확인했다. 누락된 dev 결과 DLT 한 개를 추가하고 파티션 3개, 복제 3, 보존 7일, 모든 ISR 동기화 및 기존 검사 토픽을 확인했다. Kafka 관리 호스트의 `~/backups/infra84-dev-result-dlt.QDcFGp/`에 적용 전후 상태를 보관했다. 검사 플래그는 권한 분리와 아래 검증 이후 활성화한다.
+
+같은 날 dev 상품 컨테이너의 실제 DB 연결 대상과 main-server의 개발 DB를 대조한 뒤 PR #1947의 DDL을 적용했다. 검사 컬럼 6개가 NULL을 허용하는지, `scan_status` 제약과 quota 시작 행이 유효한지, PostgreSQL 헬스가 정상인지 확인했다. 적용 전후 테이블 스키마와 적용 SQL은 main-server의 `~/backups/infra84-dev-scan-ddl.JX27zj/`에 보관했다.
+
+### 준비 및 순서
+
+1. dev 검사 요청·결과 플래그를 끈 상태에서 Kafka의 정보, Vault KV 버전, dev DB의 스키마와 MinIO 앱 정책을 접근 제한된 백업 경로에 남긴다. dev 전용 DB인지 확인하고 [PR #1947의 DDL](https://github.com/8llow8llowMe/commerce-foundry/pull/1947)을 적용한다. 앱을 롤백해도 nullable 컬럼과 시험 데이터를 보존한다.
+2. 관리 리스너에서 Commerce Foundry [dev 토픽 목록](../../kafka/README.md#공유-kafka의-commerce-foundry-환경-분리)을 대조해 요청·결과 토픽과 각각의 DLT를 확인한다. `sh kafka/scan-product-dev-acls.sh audit kafka-1`로 리터럴·접두사·와일드카드 ACL을 모두 확인한다. 허가되지 않은 주체의 접근 규칙이나 기존 앱 전용 계정을 발견하면 권한과 소유자를 확인한다.
+3. 상품 서비스 전용 SCRAM-SHA-512 계정 `commerce-foundry-dev-product-service`를 Kafka 관리 리스너에서 준비한다. [기존 SCRAM 등록 방식](../../kafka/provision-commerce-foundry-access.sh)대로 권한이 0600인 파일 또는 표준 입력으로 비밀번호를 전달한다. `sh kafka/scan-product-dev-acls.sh grant kafka-1`으로 앱의 검사 결과 구독·DLT와 기존 주문 재고·탈퇴·마케팅 권한을 리터럴로 부여한다.
+4. 기존 `kv/commerce-foundry/backend/dev/env`에 `PRODUCT_DEV_KAFKA_SASL_USERNAME`과 `PRODUCT_DEV_KAFKA_SASL_PASSWORD`를 같은 KV v2 CAS 변경으로 저장한다. dev 상품 서비스를 스캔 플래그가 꺼진 상태로 재배포하고 health, 기존 토픽 접근 및 컨슈머 그룹을 확인한다. 공용 dev 자격증명은 다른 서비스에서 계속 사용한다.
+5. [상품 앱의 승인 경로 정책](../scan-worker/approved-product-policy.json.example)에 기존 **dev 격리 버킷 이름**을 넣는다. storage에서 기존 앱 MinIO 계정에 추가 정책으로 연결한다. 기존 격리 part·완료 권한을 보존하고 Worker의 읽기 전용 정책은 유지한다. 실제 앱 계정의 HEAD·조건부 COPY·스트리밍 GET과 Worker의 승인 위치 접근 거부, 두 위치의 익명 GET 403, 실제 객체 버저닝·디스크 여유를 확인한다.
+6. 전용 계정 확인 후 `sh kafka/scan-product-dev-acls.sh enforce kafka-1`로 공유 dev 계정의 해당 요청·결과 토픽과 DLT에 `Read`·`Write`를 거부한다. 같은 계정이 Worker·결과 소비 그룹에 들어가지 못하도록 두 그룹에만 `Read`를 거부한다. 다른 dev ACL과 prod는 그대로 둔다. 감사 명령을 재실행하고, 승인된 관리 환경에서 각 주체의 토픽·그룹 인가를 검증한다. 상품 서비스의 요청 발행과 결과 구독, Worker의 요청 구독과 결과 발행, 공유 dev 계정의 검사 접근 거부를 확인한 뒤 소비를 먼저 켜고 발행을 켠다.
+7. 실제 dev 어드민에서 정상 PNG·MP4의 업로드와 `scanStatus=READY`, 타인 세션 조회 거부, 승인본 익명 403을 확인한다. 허용하지 않는 파일, 중단·재개, 검사 결과 재전달, 800 MiB·1 GiB의 실측과 기존 단일 PUT 동작을 기록한다.
+
+### 복구
+
+- 검사 요청 발행과 결과 소비를 끄고 dev 상품 서비스의 health를 확인한다. 요청이 계속 처리되거나 ACL 변경을 되돌려야 하면 dev Worker를 일시 중지한다.
+- 공유 dev 계정의 기존 상태를 복원해야 하면 `sh kafka/scan-product-dev-acls.sh relax kafka-1`으로 이 변경의 리터럴 거부만 제거하고 ACL을 확인한다. 이전 공용 자격증명으로 복귀할 경우 두 전용 키를 함께 제거하고 dev 상품 서비스를 재배포한다. 다른 서비스의 Vault 값과 Kafka 권한은 보존한다.
+- 전용 계정을 쓰는 프로세스가 사라진 뒤에만 `sh kafka/scan-product-dev-acls.sh revoke kafka-1`을 사용한다. 앱 MinIO 계정에는 이번에 붙인 승인 정책만 분리할 수 있다. DDL·격리 원본·승인 사본·Kafka 오프셋은 보존한다.
+
 ## 운영 활성화 승인에 필요한 준비
 
 - **앱과 검사 Worker** 운영 Compose의 두 멀티파트 플래그는 `false`로 고정돼 있다. 별도 배포 변경에서 opt-in과 중지 절차를 검토한다. 어드민 업로더, 검사 전체 바이트 및 자원 한도, 실패·재시도·DLQ, 격리 객체 접근 제어를 dev에서 검증한다. 게시와 미리보기는 검사 결과가 `READY`일 때 허용한다.

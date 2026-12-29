@@ -492,4 +492,6 @@ Vault KV v2의 `kv/commerce-foundry/backend/dev/env` 및 `kv/commerce-foundry/ba
 
 배포할 이벤트 토픽과 DLT는 Commerce Foundry의 `backend/docker/kafka/topics.txt`를 기준으로, 애플리케이션 배포 전에 환경별로 생성합니다. Commerce Foundry 백엔드 디렉터리에서 `sh docker/kafka/create-topics.sh dev > dev-topics.txt`로 목록을 만들고, 검토한 파일을 관리 호스트에 전달합니다. prod도 환경명만 바꿔 같은 방식으로 진행합니다. 올바른 계정의 토픽 조회·발행·소비, 반대 환경 토픽·그룹 차단, 외부 리스너의 인증 없는 접속 거부를 검증합니다. Kafka UI·exporter와 기존 서비스 헬스, UI와 exporter 호스트 포트의 접근 제한도 확인합니다.
 
+dev 멀티파트 검사 토픽의 권한은 [상품 서비스와 검사 Worker의 별도 ACL](../security-gateway/docs/multipart-rollout.md#개발-검사-결과-소비-활성화)을 적용합니다. 같은 공유 클러스터와 기존 dev 배포 Vault 경로를 사용합니다.
+
 전환에 문제가 생기면 외부 클라이언트를 중지하고 인증 설정이나 애플리케이션 배포를 이전 보안 버전으로 되돌립니다. 안전한 외부 리스너가 준비되지 않으면 Kafka 클라이언트 포트를 사설 방화벽에서 닫고 내부 관리자 리스너만 사용해 복구합니다. 같은 볼륨에 운영 이벤트가 쌓인 뒤에는 이전 PLAINTEXT Compose를 외부에 게시하지 않습니다.
