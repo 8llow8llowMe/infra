@@ -8,7 +8,14 @@ from probe import command, scan
 
 OBJECT = Path("/scan/input")
 MAX_PIXELS = 40_000_000
-FF_LIMITS = ["-v", "error", "-max_alloc", "134217728", "-protocol_whitelist", "file", "-max_pixels", str(MAX_PIXELS)]
+MAX_DECODED_BYTES = 128 * 1024 * 1024
+FF_LIMITS = ["-v", "error", "-max_alloc", str(MAX_DECODED_BYTES), "-protocol_whitelist", "file", "-max_pixels", str(MAX_PIXELS)]
+PNG_VALIDATOR = "/opt/scan-lab/png-validator"
+
+
+def decode_static_png():
+    outcome = command([PNG_VALIDATOR, str(OBJECT), str(MAX_PIXELS), str(MAX_DECODED_BYTES)], 115)
+    return {0: "clean", 1: "decode-failed", 2: "media-policy"}.get(outcome.returncode, "scan-error")
 
 
 def decode(mime):
@@ -24,6 +31,9 @@ def decode(mime):
         return "media-policy"
     width = video[0].get("width", 0)
     height = video[0].get("height", 0)
+    if mime == "image/png" and width == 0 and height == 0:
+        # ffprobe may find the PNG stream without decoding its dimensions in a large packet.
+        return decode_static_png()
     if width < 1 or height < 1 or width * height > MAX_PIXELS:
         return "media-policy"
     output = command(
