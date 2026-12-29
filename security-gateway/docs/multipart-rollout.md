@@ -55,14 +55,14 @@
 2. 관리 리스너에서 Commerce Foundry [dev 토픽 목록](../../kafka/README.md#공유-kafka의-commerce-foundry-환경-분리)을 대조해 요청·결과 토픽과 각각의 DLT를 확인한다. `sh kafka/scan-product-dev-acls.sh audit kafka-1`로 리터럴·접두사·와일드카드 ACL을 모두 확인한다. 허가되지 않은 주체의 접근 규칙이나 기존 앱 전용 계정을 발견하면 권한과 소유자를 확인한다.
 3. 상품 서비스 전용 SCRAM-SHA-512 계정 `commerce-foundry-dev-product-service`를 Kafka 관리 리스너에서 준비한다. [기존 SCRAM 등록 방식](../../kafka/provision-commerce-foundry-access.sh)대로 권한이 0600인 파일 또는 표준 입력으로 비밀번호를 전달한다. `sh kafka/scan-product-dev-acls.sh grant kafka-1`으로 앱의 검사 결과 구독·DLT와 기존 주문 재고·탈퇴·마케팅 권한을 리터럴로 부여한다.
 4. 기존 `kv/commerce-foundry/backend/dev/env`에 `PRODUCT_DEV_KAFKA_SASL_USERNAME`과 `PRODUCT_DEV_KAFKA_SASL_PASSWORD`를 같은 KV v2 CAS 변경으로 저장한다. dev 상품 서비스를 스캔 플래그가 꺼진 상태로 재배포하고 health, 기존 토픽 접근 및 컨슈머 그룹을 확인한다. 공용 dev 자격증명은 다른 서비스에서 계속 사용한다.
-5. [상품 앱의 승인 경로 정책](../scan-worker/approved-product-policy.json.example)에 기존 **dev 격리 버킷 이름**을 넣는다. storage에서 기존 앱 MinIO 계정에 추가 정책으로 연결한다. 기존 격리 part·완료 권한을 보존하고 Worker의 읽기 전용 정책은 유지한다. 실제 앱 계정의 HEAD·조건부 COPY·스트리밍 GET과 Worker의 승인 위치 접근 거부, 두 위치의 익명 GET 403, 실제 객체 버저닝·디스크 여유를 확인한다.
-6. 전용 계정 확인 후 `sh kafka/scan-product-dev-acls.sh enforce kafka-1`로 공유 dev 계정의 해당 요청·결과 토픽과 DLT에 `Read`·`Write`를 거부한다. 같은 계정이 Worker·결과 소비 그룹에 들어가지 못하도록 두 그룹에만 `Read`를 거부한다. 다른 dev ACL과 prod는 그대로 둔다. 감사 명령을 재실행하고, 승인된 관리 환경에서 각 주체의 토픽·그룹 인가를 검증한다. 상품 서비스의 요청 발행과 결과 구독, Worker의 요청 구독과 결과 발행, 공유 dev 계정의 검사 접근 거부를 확인한 뒤 소비를 먼저 켜고 발행을 켠다.
+5. [상품 앱의 승인 경로 정책](../scan-worker/approved-product-policy.json.example)에 기존 **dev 격리 버킷 이름**을 넣는다. storage에서 기존 앱 MinIO 계정에 추가 정책으로 연결한다. 기존 격리 part·완료 권한을 보존하고 Worker의 읽기 전용 정책은 유지한다. 실제 앱 계정으로 미존재 승인 키의 HEAD가 404인지 확인하고, 조건부 COPY와 스트리밍 GET을 검증한다. Worker의 승인 위치 접근 거부, 두 위치의 익명 GET 403, 객체 버저닝·디스크 여유도 확인한다.
+6. 전용 계정 확인 후 `sh kafka/scan-product-dev-acls.sh enforce kafka-1`로 공유 dev 계정의 해당 요청·결과 토픽과 DLT에 `Read`·`Write`를 거부한다. 같은 계정이 Worker·결과 소비 그룹에 들어가지 못하도록 두 그룹에만 `Read`를 거부한다. 다른 dev ACL과 prod는 그대로 둔다. 감사 명령을 재실행하고, 승인된 관리 환경에서 각 주체의 토픽·그룹 인가를 검증한다. 상품 서비스의 요청 발행과 결과 구독, Worker의 요청 구독과 결과 발행, 공유 dev 계정의 검사 접근 거부를 확인한다. 결과 소비를 먼저 켜고 기존 결과 레코드 처리와 오프셋을 확인한 뒤 발행을 켠다.
 7. 실제 dev 어드민에서 정상 PNG·MP4의 업로드와 `scanStatus=READY`, 타인 세션 조회 거부, 승인본 익명 403을 확인한다. 허용하지 않는 파일, 중단·재개, 검사 결과 재전달, 800 MiB·1 GiB의 실측과 기존 단일 PUT 동작을 기록한다.
 
 ### 복구
 
 - 검사 요청 발행과 결과 소비를 끄고 dev 상품 서비스의 health를 확인한다. 요청이 계속 처리되거나 ACL 변경을 되돌려야 하면 dev Worker를 일시 중지한다.
-- 공유 dev 계정의 기존 상태를 복원해야 하면 `sh kafka/scan-product-dev-acls.sh relax kafka-1`으로 이 변경의 리터럴 거부만 제거하고 ACL을 확인한다. 이전 공용 자격증명으로 복귀할 경우 두 전용 키를 함께 제거하고 dev 상품 서비스를 재배포한다. 다른 서비스의 Vault 값과 Kafka 권한은 보존한다.
+- 공유 dev 계정의 기존 상태를 복원해야 하면 `sh kafka/scan-product-dev-acls.sh relax kafka-1`으로 이 변경의 리터럴 거부만 제거하고 ACL을 확인한다. 이전 공용 자격증명으로 복귀할 경우 두 전용 키를 함께 제거하고 dev 상품 서비스를 재배포한다. 다른 서비스의 Vault 값과 Kafka 권한은 보존한다. 검사를 다시 켜기 전에 ACL 완화 기간의 요청·결과와 소비 오프셋을 대조하고, 발행 주체를 검증한 레코드의 재처리 범위를 확정한다.
 - 전용 계정을 쓰는 프로세스가 사라진 뒤에만 `sh kafka/scan-product-dev-acls.sh revoke kafka-1`을 사용한다. 앱 MinIO 계정에는 이번에 붙인 승인 정책만 분리할 수 있다. DDL·격리 원본·승인 사본·Kafka 오프셋은 보존한다.
 
 ## 운영 활성화 승인에 필요한 준비
