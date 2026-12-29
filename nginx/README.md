@@ -659,10 +659,10 @@ fail2ban `nginx-trading-login`(로그인 401 · 429 반복)은 설정이 이미�
 
 개인용 영상 제작 도구. upstream 은 backend-server 화면 컨테이너 `192.168.0.9:10089` 하나다. 앱이 `X-Forwarded-For` 로 로그인 시도를 세므로 `$remote_addr` 로 덮어쓰는 설정을 바꾸지 않는다.
 
-HTTPS 블록은 주석 상태로 커밋한다. 인증서 파일이 없으면 `nginx -t` 가 실패하고 다른 도메인까지 함께 내려가기 때문이다.
+인증서는 2026-12-29 에 `certbot/init-cert-non-www.sh` 로 발급했다. 서버를 새로 만들 때는 HTTPS 블록을 빼고 HTTP 블록만으로 먼저 발급한다. 인증서 파일이 없으면 `nginx -t` 가 실패하고 다른 도메인까지 함께 내려간다.
 
-1. DNS A 레코드 `studio.8llow8llowme.com` 을 등록하고 전파를 확인한다.
-2. `git pull` 뒤 `docker exec nginx nginx -t && docker exec nginx nginx -s reload`
-3. `cd ~/infra/certbot && ./init-cert-non-www.sh studio.8llow8llowme.com`
-4. 앱을 배포하고 SSH 터널로 관리자 계정과 2단계 인증 등록을 마친다. **그 전에는 다음으로 가지 않는다.**
-5. HTTPS 블록의 주석을 풀고 2번을 다시 한다. fail2ban 도 reload 해 jail `nginx-studio-login` 을 켠다.
+**외부 공개는 앱의 `WEB_BIND_ADDRESS`(Vault `kv/content-foundry/frontend/prod/env`)로 정한다.**
+
+1. 처음에는 `127.0.0.1` 로 배포한다. nginx 가 닿지 못해 502 가 난다.
+2. SSH 터널로 관리자 계정과 2단계 인증 등록을 마친다. `10089` 를 이 nginx 호스트에서만 닿게 막는다.
+3. `192.168.0.9` 로 바꿔 화면을 다시 배포한다.
