@@ -130,6 +130,25 @@ python security-gateway/scripts/probe-lifecycle-delete-event.py "$MINIO_FIXTURE_
 
 공유 dev 정산을 켜기 전에 업로드 세션과 삭제 대상을 단일 세대로 묶는 근거, 키 교체 방지, 중복에도 한 번만 적용되는 정산, 알림 누락 시 별도 확인 경로를 마련한다. `GetObjectTagging`은 격리 시험에서 삭제 후 부재를 보조 확인했다. 규칙 유지 중 실제 삭제 전후의 판별과 최소 조회 권한을 별도로 검증한 뒤 운영 판단에 사용한다. [태그 조회 처리](https://github.com/minio/minio/blob/RELEASE.2025-06-13T11-33-47Z/cmd/object-handlers.go#L3058-L3105)
 
+#### dev 상품 계정의 정산 읽기 권한 사전 점검
+
+[Commerce Foundry #1982](https://github.com/8llow8llowMe/commerce-foundry/pull/1982)의 정산은 격리 원본 태그 조회가 명시적인 `404 NoSuchKey`를 반환해야 진행된다. [정산 읽기 정책 예시](../retention/product-quarantine-read-policy.json.example)는 dev 격리 버킷의 `s3:GetBucketVersioning`과 같은 버킷 `quarantine/*`의 `s3:GetObjectTagging`만 추가한다. 적용을 승인받은 경우 실제 버킷 ARN으로 바꾸고 기존 상품 앱 정책에 별도 정책으로 연결한다. 수명주기 감사 계정과 검사 Worker의 권한은 각 역할의 정책에서 관리한다. [S3 태그 조회 권한](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObjectTagging.html)
+
+1. 상품 서비스가 직접 호출하는 dev MinIO HTTPS 주소를 사용한다. 실제 상품 앱 자격증명은 Vault에서 안전한 로컬 프로필 또는 프로세스 환경의 `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`로 제공한다. 관리자 계정으로 실행하면 승인 경로의 태그 조회 차단을 확인할 수 없다. 명령행과 로그에는 자격증명을 남기지 않는다.
+2. 개발 어드민에서 기존 업로드 경로로 올린 합성 파일 하나의 `quarantine/<session-uuid>`를 준비한다. 도구는 태그 조회와 버저닝 조회만 수행한다. 사설 CA가 필요하면 신뢰하는 CA 파일을 `--ca-bundle`로 지정한다. Python 3.10 이상과 앞 절에서 사용한 boto3 `1.43.0`으로 실행한다.
+
+   ```sh
+   python security-gateway/scripts/check-quarantine-read-access.py \
+     --endpoint "$DEV_QUARANTINE_ENDPOINT" --bucket "$DEV_QUARANTINE_BUCKET" \
+     --region "$DEV_QUARANTINE_REGION" --known-key "$DEV_QUARANTINE_FIXTURE_KEY" \
+     --profile "$DEV_PRODUCT_S3_PROFILE"
+   ```
+
+3. 미버전 버킷 조회, 존재하는 격리 키의 태그 응답, 임의의 미존재 격리 키에 대한 `404 NoSuchKey`, 대응하는 승인 키에 대한 `403 AccessDenied`를 모두 확인해야 도구가 0으로 종료한다. 태그 값과 키는 출력하지 않는다. 존재 키 조회는 빈 태그도 성공이다. 환경 자격증명 방식은 명령에서 `--profile`을 생략한다.
+4. 상품 서비스는 세션 UUID를 원본 키로 생성하고 완료·서명 발급을 세션 상태로 제한한다. 공개 인그레스는 허용된 조각 PUT만 전달한다. 상품 앱의 S3 계정은 멀티파트를 위해 여전히 해당 접두사의 `s3:PutObject`를 갖는다. 이 읽기 점검은 세션 종료 후 내부 앱·자동화·관리자 계정이 동일 키에 새 객체를 쓸 수 없다는 증거를 제공하지 않는다. 활성화 전에 해당 버킷의 IAM·그룹·서비스 계정·버킷 정책과 기존 쓰기 도구를 대조하고, 태깅 시점부터 정산 확정까지 원본 키 재생성이 차단되는 방식을 검증한다. 권한을 대조할 때 상품 서비스의 업로드 완료·중단·승인 복사 경로를 함께 검증한다.
+
+권한 시험과 쓰기 경계 검증이 모두 끝날 때까지 공유 dev의 정산 스위치를 꺼 둔다. 이미 연결한 읽기 정책을 되돌릴 때는 스위치를 먼저 끄고 추가한 별도 정책만 분리한다. 기존 MinIO 권한, 만료 규칙, 객체 및 정산 기록은 보존한다.
+
 ### 복구
 
 - 검사 요청 발행과 결과 소비를 끄고 dev 상품 서비스의 health를 확인한다. 요청이 계속 처리되거나 ACL 변경을 되돌려야 하면 dev Worker를 일시 중지한다.
