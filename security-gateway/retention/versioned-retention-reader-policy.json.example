@@ -1,0 +1,28 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": ["s3:GetBucketVersioning", "s3:ListBucketMultipartUploads"],
+      "Resource": ["arn:aws:s3:::REPLACE_WITH_DEDICATED_V2_BUCKET"]
+    },
+    {
+      "Effect": "Allow",
+      "Action": ["s3:ListBucketVersions"],
+      "Resource": ["arn:aws:s3:::REPLACE_WITH_DEDICATED_V2_BUCKET"],
+      "Condition": {
+        "StringLike": {"s3:prefix": ["quarantine/*", "approved/v1/*"]}
+      }
+    },
+    {
+      "Effect": "Allow",
+      "Action": ["s3:GetObjectTagging"],
+      "Resource": ["arn:aws:s3:::REPLACE_WITH_DEDICATED_V2_BUCKET/quarantine/*"]
+    },
+    {
+      "Effect": "Allow",
+      "Action": ["s3:GetObject"],
+      "Resource": ["arn:aws:s3:::REPLACE_WITH_DEDICATED_V2_BUCKET/approved/v1/*"]
+    }
+  ]
+}

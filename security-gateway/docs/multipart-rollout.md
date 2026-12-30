@@ -144,6 +144,29 @@ python security-gateway/scripts/probe-lifecycle-delete-event.py "$MINIO_FIXTURE_
 
 공유 dev에서 버전별 정산을 활성화하기 전, 버킷의 버저닝 상태가 Enabled인지 확인하고 격리·승인 키의 전체 페이지를 확인할 최소 조회 권한을 검증한다. 조회 실패, 응답 불명확, 추가 데이터 버전 또는 미완료 업로드가 있으면 예약량을 유지한다. 조회 이후에도 다른 쓰기 주체가 같은 키에 업로드를 다시 시작할 수 있다. 정산 커밋 전까지 해당 키의 재생성을 막는 쓰기 경계를 함께 마련한다. 이 시험의 범위는 단일 임시 인스턴스의 API 응답과 합성 객체다. 실제 계정의 IAM, 버전별 lifecycle, 물리 디스크 회수량 및 DB 정산은 별도 검증이 필요하다.
 
+#### 버전 지정 정산 계정의 조회 권한
+
+기존 dev 앱과 v1 정산 계정은 현재 버저닝 미설정 버킷을 계속 사용한다. v2 정산 검증용으로는 다른 워크로드가 없는 버저닝 전용 버킷을 설계하고 [조회 정책 예시](../retention/versioned-retention-reader-policy.json.example)의 플레이스홀더를 그 버킷 이름으로 바꾼다. 이 정책은 v2 조회 전용 계정에만 연결한다. 기존 업로드·승인·검사 계정과 별개로 발급하고, 정책을 추가할 때 함께 연결된 다른 Allow 정책이나 버킷 정책으로 권한이 넓어지는지 확인한다.
+
+| 조회 | 고정 MinIO에서 검증한 권한과 범위 |
+| --- | --- |
+| 버저닝 상태 | 전용 버킷의 `s3:GetBucketVersioning` |
+| 원본과 승인본 버전 목록 | `s3:ListBucketVersions`와 `s3:prefix` 조건으로 `quarantine/*`, `approved/v1/*`만 조회 |
+| 미완료 멀티파트 목록 | `s3:ListBucketMultipartUploads`는 전용 버킷 전체에 적용. 호출에는 정확한 경로를 prefix로 전달하며 응답은 정확한 키로 비교 |
+| 지정 원본 태그와 승인본 | 이 릴리스에서 `s3:GetObjectTagging`으로 격리 경로의 지정 버전 태그를 읽고, `s3:GetObject`로 승인 경로의 최신 HEAD와 지정 버전 바이트를 읽음. 원본 바이트 읽기와 승인본 태그 조회는 거부 |
+
+이 릴리스는 `s3:ListBucketMultipartUploads`에 `s3:prefix`를 붙이면 정책 등록을 거부한다. 요청의 prefix는 응답 필터다. 무접두어 요청은 같은 버킷의 다른 경로에 있는 미완료 업로드까지 반환하므로 여러 워크로드를 담은 버킷에 이 정책을 적용하지 않는다. 타 버킷의 목록, 버킷 전체 객체 목록, 쓰기·태그 변경·버전 삭제·미완료 업로드 중단·버저닝 및 lifecycle 변경은 거부를 확인했다. [고정 MinIO의 미완료 업로드 목록 처리](https://github.com/minio/minio/blob/RELEASE.2025-06-13T11-33-47Z/cmd/bucket-handlers.go#L244-L285)
+
+AWS S3는 지정 버전 읽기와 태그 조회에 버전별 액션을 문서화한다. 위 정책은 고정 MinIO 릴리스에서 실측한 권한을 사용한다. 서버 교체나 버전 변경 시 같은 시험으로 동작을 확인한다. [AWS S3 버전 태그 권한](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObjectTagging.html) · [AWS S3 버전 읽기 권한](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html)
+
+체크섬 검증을 마친 [mc `RELEASE.2025-08-13T08-35-41Z`](https://github.com/minio/mc/releases/tag/RELEASE.2025-08-13T08-35-41Z) 실행 파일로 격리 시험에서 재현한다. 이 옵션은 루프백 MinIO에서 임시 IAM 계정을 만들고, 기존 버전별 회수 시험의 증거 조회를 해당 계정으로 수행한다. 승인된 실제 계정의 별도 검증과 쓰기 주체 간 동일 키 재생성 차단이 완료되면 dev 정산 연결을 진행한다.
+
+```bash
+python security-gateway/scripts/probe-lifecycle-delete-event.py "$MINIO_FIXTURE_BINARY" \
+  --versioned-proof --reader-mc "$MINIO_FIXTURE_MC_BINARY"
+```
+
+
 #### dev 상품 계정의 정산 읽기 권한 사전 점검
 
 [Commerce Foundry #1982](https://github.com/8llow8llowMe/commerce-foundry/pull/1982)의 정산은 격리 원본 태그 조회가 명시적인 `404 NoSuchKey`를 반환해야 진행된다. [정산 읽기 정책 예시](../retention/product-quarantine-read-policy.json.example)는 dev 격리 버킷의 `s3:GetBucketVersioning`과 같은 버킷 `quarantine/*`의 `s3:GetObjectTagging`만 추가한다. 적용을 승인받은 경우 실제 버킷 ARN으로 바꾸고 기존 상품 앱 정책에 별도 정책으로 연결한다. 수명주기 감사 계정과 검사 Worker의 권한은 각 역할의 정책에서 관리한다. [S3 태그 조회 권한](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObjectTagging.html)

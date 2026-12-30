@@ -23,6 +23,10 @@ from botocore.exceptions import ClientError
 
 RELEASE = "RELEASE.2025-06-13T11-33-47Z"
 BUCKET = "retention-fixture"
+MC_RELEASE = "RELEASE.2025-08-13T08-35-41Z"
+VERSIONED_READER_POLICY = (
+    Path(__file__).resolve().parent.parent / "retention" / "versioned-retention-reader-policy.json.example"
+)
 EXPIRED = "quarantine/expired + original"
 MANUAL = "quarantine/manual"
 SPOOFED = "quarantine/manual-with-ilm-agent"
@@ -240,13 +244,13 @@ def storage_state(s3, key):
     return versions, markers, uploads
 
 
-def verify_versioned_source(s3):
+def verify_versioned_source(s3, reader):
     key = "quarantine/session + source"
     approved = "approved/v1/session"
     neighbor = key + "-neighbor"
     s3.create_bucket(Bucket=BUCKET)
     s3.put_bucket_versioning(Bucket=BUCKET, VersioningConfiguration={"Status": "Enabled"})
-    require(s3.get_bucket_versioning(Bucket=BUCKET).get("Status") == "Enabled",
+    require(reader.get_bucket_versioning(Bucket=BUCKET).get("Status") == "Enabled",
             "Fixture requires enabled bucket versioning")
 
     source = s3.put_object(Bucket=BUCKET, Key=key, Body=b"synthetic original")["VersionId"]
@@ -266,44 +270,153 @@ def verify_versioned_source(s3):
 
     marker = s3.delete_object(Bucket=BUCKET, Key=key)["VersionId"]
     expect_missing(s3.head_object, "404", Key=key)
-    require(s3.get_object_tagging(Bucket=BUCKET, Key=key, VersionId=source)["TagSet"] == [TAG],
+    require(reader.get_object_tagging(Bucket=BUCKET, Key=key, VersionId=source)["TagSet"] == [TAG],
             "The source must remain readable behind a delete marker")
-    require(storage_state(s3, key) == ({source, replacement}, {marker}, uploads),
+    require(storage_state(reader, key) == ({source, replacement}, {marker}, uploads),
             "Paginated lists must include both exact-key versions and unfinished uploads")
     print("PASS: HEAD 404 with delete marker, both data versions and both unfinished uploads present")
 
     s3.delete_object(Bucket=BUCKET, Key=key, VersionId=source)
-    expect_missing(s3.get_object_tagging, "NoSuchVersion", Key=key, VersionId=source)
-    require(storage_state(s3, key) == ({replacement}, {marker}, uploads),
+    expect_missing(reader.get_object_tagging, "NoSuchVersion", Key=key, VersionId=source)
+    require(storage_state(reader, key) == ({replacement}, {marker}, uploads),
             "Deleting the captured version must leave the replacement and uploads visible")
     print("PASS: exact source tag lookup returned NoSuchVersion while other data remained")
 
     s3.delete_object(Bucket=BUCKET, Key=key, VersionId=replacement)
-    require(storage_state(s3, key) == (set(), {marker}, uploads),
+    require(storage_state(reader, key) == (set(), {marker}, uploads),
             "Pending uploads must be visible without completed versions")
     for upload_id in uploads:
         s3.abort_multipart_upload(Bucket=BUCKET, Key=key, UploadId=upload_id)
-    require(storage_state(s3, key) == (set(), {marker}, set()),
+    require(storage_state(reader, key) == (set(), {marker}, set()),
             "Prefix-neighbor data and uploads must not count as the exact source key")
-    require(storage_state(s3, neighbor)[2] == {other_upload}, "Prefix-neighbor upload missing")
+    require(storage_state(reader, neighbor)[2] == {other_upload}, "Prefix-neighbor upload missing")
     print("PASS: replacement and pending uploads disappear independently; marker and neighbor remain")
 
-    require(storage_state(s3, approved) == ({approved_version}, set(), set()),
+    require(storage_state(reader, approved) == ({approved_version}, set(), set()),
             "Approved key must contain exactly the recorded version")
-    ready = s3.head_object(Bucket=BUCKET, Key=approved)
+    ready = reader.head_object(Bucket=BUCKET, Key=approved)
     require(ready["VersionId"] == approved_version and ready["Metadata"] == {"source-version-id": source},
             "Latest approved object must match recorded source and approval versions")
+    versioned = reader.get_object(Bucket=BUCKET, Key=approved, VersionId=approved_version)
+    with versioned["Body"] as body:
+        require(body.read() == b"synthetic original", "Approved version bytes must be readable")
+    if s3 is not reader:
+        try:
+            reader.delete_object(Bucket=BUCKET, Key=approved, VersionId=approved_version)
+        except ClientError as error:
+            require(error.response["ResponseMetadata"]["HTTPStatusCode"] == 403,
+                    "Read-only identity must receive 403 when deleting an approved version")
+        else:
+            raise RuntimeError("Read-only identity deleted an approved version")
     approval_marker = s3.delete_object(Bucket=BUCKET, Key=approved)["VersionId"]
     expect_missing(s3.head_object, "404", Key=approved)
-    require(storage_state(s3, approved) == ({approved_version}, {approval_marker}, set()),
+    require(storage_state(reader, approved) == ({approved_version}, {approval_marker}, set()),
             "HEAD 404 must not make the approval version disappear")
     print("PASS: a delete marker also hides an approved copy without removing its bytes")
 
 
-def exercise_versioned(binary):
+def verify_reader_boundaries(root, reader):
+    foreign_bucket = "other-fixture"
+    other_key = "outside/control"
+    source_key = "quarantine/control"
+    approved_key = "approved/v1/control"
+    source_version = root.put_object(Bucket=BUCKET, Key=source_key, Body=b"control")["VersionId"]
+    root.put_object(Bucket=BUCKET, Key=approved_key, Body=b"approved")
+    root.create_bucket(Bucket=foreign_bucket)
+    root.create_multipart_upload(Bucket=foreign_bucket, Key="quarantine/other")
+    outside_upload = root.create_multipart_upload(Bucket=BUCKET, Key=other_key)["UploadId"]
+
+    # The pinned release only scopes this operation to the bucket.
+    listed = reader.list_multipart_uploads(Bucket=BUCKET)["Uploads"]
+    require(any(item["UploadId"] == outside_upload for item in listed),
+            "Expected ListMultipartUploads to include other prefixes in the dedicated bucket")
+    filtered = reader.list_multipart_uploads(Bucket=BUCKET, Prefix=other_key).get("Uploads", [])
+    require({(item["Key"], item["UploadId"]) for item in filtered} == {(other_key, outside_upload)},
+            "A request with a prefix must still filter the result")
+
+    denied_requests = (
+        (reader.list_multipart_uploads, {"Bucket": foreign_bucket}),
+        (reader.list_object_versions, {"Prefix": other_key}),
+        (reader.list_object_versions, {}),
+        (reader.list_objects_v2, {"Prefix": "quarantine/"}),
+        (reader.get_object_tagging, {"Key": approved_key}),
+        (reader.get_object, {"Key": source_key, "VersionId": source_version}),
+        (reader.put_object_tagging, {
+            "Key": source_key, "VersionId": source_version, "Tagging": {"TagSet": [TAG]},
+        }),
+        (reader.put_object, {"Key": "quarantine/example", "Body": b"denied"}),
+        (reader.put_object, {"Key": "approved/v1/example", "Body": b"denied"}),
+        (reader.create_multipart_upload, {"Key": "quarantine/example"}),
+        (reader.abort_multipart_upload, {"Key": other_key, "UploadId": outside_upload}),
+        (reader.put_bucket_versioning, {"VersioningConfiguration": {"Status": "Suspended"}}),
+        (reader.put_bucket_lifecycle_configuration, {
+            "LifecycleConfiguration": {"Rules": [{
+                "ID": "denied", "Status": "Disabled", "Filter": {"Prefix": "quarantine/"},
+                "Expiration": {"Days": 1},
+            }]},
+        }),
+    )
+    for operation, parameters in denied_requests:
+        try:
+            operation(**({"Bucket": BUCKET} | parameters))
+        except ClientError as error:
+            if error.response["ResponseMetadata"]["HTTPStatusCode"] == 403:
+                continue
+            raise
+        raise RuntimeError(f"{operation.__name__} succeeded with the read-only credential")
+    print("PASS: unfinished uploads are readable across the dedicated bucket only")
+    print("PASS: foreign bucket, broad object lists, cross-prefix reads and mutations are denied")
+
+
+def fixture_reader(mc, lab, url, access, secret):
+    policy_text = VERSIONED_READER_POLICY.read_text(encoding="utf-8").replace(
+        "REPLACE_WITH_DEDICATED_V2_BUCKET", BUCKET,
+    )
+    policy_path = lab / "reader-policy.json"
+    policy_path.write_text(policy_text, encoding="utf-8")
+    user = "fixture-retention-reader"
+    password = secrets.token_hex(24)
+    command = [str(mc), "--config-dir", str(lab / "mc"), "admin"]
+    host = url.removeprefix("http://")
+    env = {"HOME": str(lab), "MC_HOST_fixture": f"http://{access}:{secret}@{host}"}
+
+    def admin(*arguments):
+        return subprocess.run(command + list(arguments), env=env, cwd=lab,
+                              capture_output=True, text=True, timeout=15)
+
+    for arguments in (
+        ("user", "add", "fixture", user, password),
+        ("policy", "create", "fixture", "retention-reader", str(policy_path)),
+        ("policy", "attach", "fixture", "retention-reader", "--user", user),
+    ):
+        result = admin(*arguments)
+        require(result.returncode == 0, f"mc admin {' '.join(arguments[:2])} failed")
+
+    unsupported_policy = json.loads(policy_text)
+    # Test the unsupported permission independently of the valid reader policy.
+    unsupported_policy["Statement"] = [{
+        "Effect": "Allow", "Action": ["s3:ListBucketMultipartUploads"],
+        "Resource": [f"arn:aws:s3:::{BUCKET}"],
+        "Condition": {"StringLike": {"s3:prefix": "quarantine/*"}},
+    }]
+    policy_path.write_text(json.dumps(unsupported_policy), encoding="utf-8")
+    rejected = admin("policy", "create", "fixture", "invalid-prefix", str(policy_path))
+    require(rejected.returncode != 0 and "unsupported condition keys" in rejected.stderr
+            and "s3:prefix" in rejected.stderr,
+            "Expected the pinned release to reject an MPU-list prefix condition")
+    print("PASS: MinIO rejected an IAM prefix condition for listing unfinished uploads")
+    return fixture_s3(url, user, password)
+
+
+def exercise_versioned(binary, mc):
     with tempfile.TemporaryDirectory(prefix="minio-versioned-proof-") as directory:
-        with minio_server(binary, Path(directory)) as (url, access, secret):
-            verify_versioned_source(fixture_s3(url, access, secret))
+        lab = Path(directory)
+        with minio_server(binary, lab) as (url, access, secret):
+            root = fixture_s3(url, access, secret)
+            reader = fixture_reader(mc, lab, url, access, secret) if mc else root
+            verify_versioned_source(root, reader)
+            if mc:
+                verify_reader_boundaries(root, reader)
 
 
 def main():
@@ -314,12 +427,22 @@ def main():
         "--versioned-proof", action="store_true",
         help="exercise versioned storage evidence instead of lifecycle webhook delivery",
     )
+    parser.add_argument(
+        "--reader-mc", type=Path,
+        help=f"exercise a read-only identity with trusted mc {MC_RELEASE}; requires --versioned-proof",
+    )
     args = parser.parse_args()
+    if args.reader_mc and not args.versioned_proof:
+        parser.error("--reader-mc requires --versioned-proof")
     binary = args.minio.resolve(strict=True)
     version = subprocess.run([str(binary), "--version"], capture_output=True, text=True, check=True)
     require(f"version {RELEASE} " in version.stdout, f"Requires MinIO {RELEASE}")
     if args.versioned_proof:
-        exercise_versioned(binary)
+        mc = args.reader_mc.resolve(strict=True) if args.reader_mc else None
+        if mc:
+            mc_version = subprocess.run([str(mc), "--version"], capture_output=True, text=True, check=True)
+            require(f"version {MC_RELEASE} " in mc_version.stdout, f"Requires mc {MC_RELEASE}")
+        exercise_versioned(binary, mc)
     else:
         exercise(binary, args.timeout)
 
