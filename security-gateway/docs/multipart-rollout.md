@@ -114,6 +114,22 @@ Jenkins 상품 서비스 dev 빌드 #272에서 전용 Kafka 계정으로 배포�
 
 MinIO Community `RELEASE.2025-06-13T11-33-47Z`와 mc `RELEASE.2025-07-21T05-28-08Z`의 임시 인스턴스에서 정책의 두 읽기 작업과 규칙 변경 거부를 검증했다. 도구는 실제 내보내기 JSON의 비활성 예시를 통과시켰고 `approved/v1/`에 적용되는 활성 만료 규칙을 충돌로 감지했다.
 
+#### 만료 삭제 알림과 원본 식별 검증
+
+Linux에서 Python 3.10 이상, curl, boto3 `1.43.0`, 체크섬을 검증한 [MinIO Community 릴리스 실행 파일](https://github.com/minio/minio/releases/tag/RELEASE.2025-06-13T11-33-47Z)을 준비한다. 개발용 가상 환경에서 `python -m pip install 'boto3==1.43.0'`로 시험용 SDK를 설치한다.
+
+```sh
+python security-gateway/scripts/probe-lifecycle-delete-event.py "$MINIO_FIXTURE_BINARY"
+```
+
+스크립트는 loopback에서만 리슨하는 단일 디스크 MinIO와 인증된 웹훅 수신기를 띄운다. 합성 객체와 임시 자격증명으로 시험하며 프로세스, 객체, 규칙, 알림 큐는 종료 시 함께 정리한다.
+
+- 만료 규칙이 활성일 때 HEAD 404는 큐 등록 직후에도 반환될 수 있다. 격리 시험에서는 대상의 `xl.meta`가 사라진 뒤 첫 웹훅을 받았다. 그때 `GetObjectTagging`은 `NoSuchKey`였고, 만료 규칙 제거 뒤에도 HEAD는 404였다. 태그 없는 격리 객체, 이전 객체를 덮어쓴 교체본, 태그가 있는 승인 경로 객체는 보존됐다. 단일 디스크의 객체 부재를 확인한 결과이며 실제 파일시스템 사용량이나 다중 노드의 삭제 동작은 측정 범위 밖이다. [MinIO HEAD 분기](https://github.com/minio/minio/blob/RELEASE.2025-06-13T11-33-47Z/cmd/object-handlers.go#L893-L901), [수명주기 작업자](https://github.com/minio/minio/blob/RELEASE.2025-06-13T11-33-47Z/cmd/data-scanner.go#L1265-L1306)
+- 수동 삭제와 만료 모두 `s3:ObjectRemoved:Delete`를 보냈다. 수동 삭제 요청에 같은 User-Agent를 입력하면 만료의 `Internal: [ILM-Expiry]` 문자열과 일치한다. HTTP 요청의 `requestParameters`는 이번 시험에서 구분됐지만 원본 세대 식별자는 아니다. 비버전 객체 삭제 이벤트에는 버킷, 키, `sequencer`가 들어갔고 ETag, 크기, 버전 ID, 사용자 메타데이터는 없었다. `sequencer`는 이 릴리스에서 객체 수정 시각 또는 이벤트 시각을 기반으로 하므로 원본 소유권 증명으로 사용하지 않는다. [수동 삭제 이벤트](https://github.com/minio/minio/blob/RELEASE.2025-06-13T11-33-47Z/cmd/object-handlers.go#L2659-L2673), [이벤트 구성](https://github.com/minio/minio/blob/RELEASE.2025-06-13T11-33-47Z/cmd/event-notification.go#L165-L240)
+- 디스크 큐를 설정한 시험에서 첫 만료 알림에 HTTP 503을 응답하자 같은 레코드가 재전송됐고 두 번째 요청은 204로 처리됐다. 정산은 중복에 대비해야 하며, 알림 누락 시에는 독립적으로 저장소와 대조할 방법이 필요하다. [웹훅 디스크 큐](https://github.com/minio/minio/blob/RELEASE.2025-06-13T11-33-47Z/internal/event/target/webhook.go#L145-L235), [알림 발송 큐](https://github.com/minio/minio/blob/RELEASE.2025-06-13T11-33-47Z/internal/event/targetlist.go#L262-L314)
+
+공유 dev 정산을 켜기 전에 업로드 세션과 삭제 대상을 단일 세대로 묶는 근거, 키 교체 방지, 중복에도 한 번만 적용되는 정산, 알림 누락 시 별도 확인 경로를 마련한다. `GetObjectTagging`은 격리 시험에서 삭제 후 부재를 보조 확인했다. 규칙 유지 중 실제 삭제 전후의 판별과 최소 조회 권한을 별도로 검증한 뒤 운영 판단에 사용한다. [태그 조회 처리](https://github.com/minio/minio/blob/RELEASE.2025-06-13T11-33-47Z/cmd/object-handlers.go#L3058-L3105)
+
 ### 복구
 
 - 검사 요청 발행과 결과 소비를 끄고 dev 상품 서비스의 health를 확인한다. 요청이 계속 처리되거나 ACL 변경을 되돌려야 하면 dev Worker를 일시 중지한다.
