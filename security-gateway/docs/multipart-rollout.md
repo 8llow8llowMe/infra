@@ -151,6 +151,7 @@ python security-gateway/scripts/probe-lifecycle-delete-event.py "$MINIO_FIXTURE_
 
 - 공유 dev의 실제 상품 계정에 `cf-dev-quarantine-retention-read-v1`을 별도 정책으로 연결하고 기존 정책을 보존했다. 적용 후 버저닝 조회는 미설정, 기존 격리 키의 태그 조회는 200, 미존재 격리 키는 `404 NoSuchKey`였다. 존재하는 승인 사본은 HEAD 200과 태그 조회 `403 AccessDenied`를 반환했다. 현재 상품 계정에 직접 연결된 기존 정책에는 격리 접두사의 조건 없는 `s3:PutObject` 허용이 있다. 적용 전후 활성 만료 규칙은 없었고 정산 스위치는 false였다. 권한을 원복하려면 관리용 MinIO 별칭에서 해당 dev 상품 계정의 이 읽기 정책만 분리한다.
 - 같은 MinIO 릴리스의 격리 시험에서 `CompleteMultipartUpload`의 `If-None-Match: *`로 기존 객체를 덮어쓰려 하면 412를 반환했다. 그러나 원본이 사라진 후에는 별도로 만들어 둔 업로드의 완료가 같은 키에서 성공했다. 이 조건은 기존 객체의 교체 방지에 사용할 수 있고, 삭제 후 키 재사용 방지에는 쓰기 경계 또는 객체 세대 식별이 추가로 필요하다. [S3 멀티파트 완료 사전 조건](https://docs.aws.amazon.com/AmazonS3/latest/API/API_CompleteMultipartUpload.html)
+- [버전 지정 검사 요청](../scan-worker/README.md#원본-버전을-지정하는-검사-요청)은 원본과 교체본의 키가 같아도 검사 대상을 하나의 MinIO 버전으로 제한한다. 발행을 켜기 전에 상품 서비스의 완료·Outbox·결과 소비·승인 복사에 같은 버전 근거를 연결한다. 자동 정산에는 해당 버전의 실제 부재를 입증하고 같은 키에 남은 다른 객체의 용량을 처리하는 절차가 추가로 필요하다.
 
 ### 복구
 

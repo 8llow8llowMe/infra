@@ -2,7 +2,7 @@ import json
 import unittest
 from uuid import uuid4
 
-from scan_job import Hold, MEDIA_LIMITS, parse_record
+from scan_job import Hold, MEDIA_LIMITS, ScanRequest, parse_record
 
 
 class ScanRequestTest(unittest.TestCase):
@@ -28,7 +28,7 @@ class ScanRequestTest(unittest.TestCase):
 
     def test_accepts_exact_limit_and_matching_key(self):
         self.assertEqual(
-            (self.session, self.event["eventId"], "image/png", MEDIA_LIMITS["image/png"]),
+            ScanRequest(self.session, self.event["eventId"], "image/png", MEDIA_LIMITS["image/png"]),
             parse_record(self.record()),
         )
 
@@ -45,7 +45,26 @@ class ScanRequestTest(unittest.TestCase):
 
     def test_rejects_unsupported_version_and_truncated_record(self):
         self.invalid(self.record()[:-1])
+        self.event["schemaVersion"] = 3
+        self.invalid(self.record())
+
+    def test_v2_identifies_an_explicit_minio_version(self):
+        version_id = str(uuid4())
         self.event["schemaVersion"] = 2
+        self.event["payload"]["sourceVersionId"] = version_id
+        self.assertEqual(version_id, parse_record(self.record()).source_version_id)
+
+    def test_no_version_fallback_for_v2_or_unexpected_version_on_v1(self):
+        self.event["schemaVersion"] = 2
+        self.invalid(self.record())
+        for version_id in (None, True, "", "null", "--insecure", "DEADBEEF-FB95-4EE8-A3B5-9F200A8048D1"):
+            with self.subTest(version_id=version_id):
+                self.event["payload"]["sourceVersionId"] = version_id
+                self.invalid(self.record())
+        self.event["schemaVersion"] = 1
+        self.event["payload"]["sourceVersionId"] = str(uuid4())
+        self.invalid(self.record())
+        self.event["sourceVersionId"] = self.event["payload"].pop("sourceVersionId")
         self.invalid(self.record())
 
 

@@ -37,6 +37,13 @@ python3 security-gateway/scan-worker/scan_job.py \
 
 원본 MIME 확인과 ClamAV 검사를 통과한 정적 PNG에서 `ffprobe`가 단일 영상 스트림의 크기를 0×0으로 반환하면 내장 PNG 디코더로 원본을 검증한다. 기존 4,000만 픽셀 상한과 128 MiB 디코딩 메모리 예산을 적용하며, PNG 청크 구조와 CRC를 확인하고 실제 픽셀을 디코딩한다. 애니메이션 PNG는 기존 형식 정책에 따라 거부한다. 별도 환경변수는 필요 없다.
 
+### 원본 버전을 지정하는 검사 요청
+
+- 기존 `schemaVersion: 1` 요청은 같은 키의 기존 객체 조회를 사용한다. v1에 `payload.sourceVersionId`가 포함되면 유효하지 않은 요청으로 분류한다.
+- `schemaVersion: 2` 요청은 같은 봉투와 세션 키를 사용하며 `payload.sourceVersionId`에 저장소의 완료 응답으로 확인한 MinIO 버전 UUID를 포함한다. 버전이 빠지거나 문자열 `null`이면 요청을 거부한다. Worker는 `mc cat --version-id`로 지정된 버전만 읽는다. 조회 실패나 버전 권한 부족은 기존 재시도와 DLT로 이어지며 최신 객체를 다시 읽는 경로는 없다. 격리 시험의 MinIO 릴리스에서는 기존 Worker 정책의 `s3:GetObject`로 버전을 조회했다. 배치 전 실제 Worker 계정의 유효 권한을 확인한다. [고정 mc의 버전 조회](https://github.com/minio/mc/blob/RELEASE.2025-08-13T08-35-41Z/cmd/cat-main.go#L215-L263) · [MinIO 객체 조회 인가](https://github.com/minio/minio/blob/RELEASE.2025-06-13T11-33-47Z/cmd/object-handlers.go#L357-L371)
+- 유효한 v2 요청의 결과와 DLT는 `schemaVersion: 2`와 최상위 `sourceVersionId`를 포함한다. Kafka Worker는 단건 작업의 PASS·REJECT를 발행하기 전에 세션, 요청 ID, 원본 버전과 검사 정책 버전이 일치하는지 확인한다. 해석할 수 없는 요청의 DLT에는 검증되지 않은 값을 복사하지 않는다. 미디어 정책을 바꾸지 않았으므로 `policyVersion`은 기존 값으로 유지한다.
+- 실제 v2 발행은 상품 서비스가 업로드 완료에서 확인한 버전을 세션·Outbox에 기록하고, v2 결과 소비와 승인 복사에서 같은 버전을 검증한 뒤에 시작한다. 완료 응답을 잃었을 때 최신 객체의 길이와 MIME만으로 버전을 소급 확정하면 교체 객체를 원본으로 기록할 수 있다. 근거가 없는 레거시 세션에는 버전을 채우지 않는다. Worker 호환 범위와 버전 권한을 먼저 배치한 뒤 상품 쪽 소비·발행을 순차 적용한다. 이전 Worker로 복구할 때에는 v2 발행을 먼저 중지하고 이미 발행된 v2 요청의 처리 계획을 확인한다. 현재 공유 dev의 버저닝, Worker 배치, 자동 정산은 이 변경으로 전환하지 않는다.
+
 ## 격리 시험 결과
 
 2026-12-23 x86 백엔드에서 기존 스토리지와 같은 MinIO `RELEASE.2025-06-13T11-33-47Z`와 mc `RELEASE.2025-08-13T08-35-41Z`를 공식 태그의 소스로 빌드했다. 시험 전용 TLS, Docker 내부 네트워크, 새 버킷과 읽기 계정으로 검증했다. [MinIO 릴리스](https://github.com/minio/minio/releases/tag/RELEASE.2025-06-13T11-33-47Z) · [mc 릴리스](https://github.com/minio/mc/releases/tag/RELEASE.2025-08-13T08-35-41Z)
@@ -80,7 +87,7 @@ Worker는 한 호스트에서 한 인스턴스로 시작하며, 재시작 시 �
 
 검사 통과·거부는 결과 토픽에 세션 UUID 키로 발행한다. 결과에는 `sourceEventId`, `sessionId`, `policyVersion`, 판정과 사유가 들어가며, 통과한 경우에만 파일 해시·길이·MIME을 추가한다. 같은 소스 이벤트가 별도 Kafka 오프셋으로 다시 들어오면 결과를 다시 만들 수 있으므로 앱은 세션 UUID와 정책 버전으로 중복을 처리한다. DLT는 잘못된 봉투 또는 시도 소진을 기록하며 원본 토픽·파티션·오프셋과 정해진 사유 코드로 운영자가 보존 기간 안에 재조회할 수 있다.
 
-로컬에서는 `python -B -m unittest discover -s security-gateway/scan-worker -p 'test_*.py'`를 실행한다. Kafka 시험은 세 토픽을 만들 수 있는 폐기용 Kafka 4.3.1 브로커와 동일한 루프백 네임스페이스에서 `SCAN_WORKER_ISOLATED_KAFKA=1`로 실행한다. 이 시험은 결과를 전송한 뒤 트랜잭션을 중단하고, `read_committed` 결과와 입력 오프셋이 함께 복구되는지 검사한다. 검사 응답을 제어해 정상 판정, 재시작 후 재시도 소진, 잘못된 이벤트와 유효한 거부 판정을 검증한다.
+로컬 Linux에서는 `PYTHONPATH=security-gateway/scan-lab python3 -B -m unittest discover -s security-gateway/scan-worker -p 'test_*.py'`를 실행한다. Kafka 시험은 세 토픽을 만들 수 있는 폐기용 Kafka 4.3.1 브로커와 동일한 루프백 네임스페이스에서 `SCAN_WORKER_ISOLATED_KAFKA=1`로 실행한다. 이 시험은 결과를 전송한 뒤 트랜잭션을 중단하고, `read_committed` 결과와 입력 오프셋이 함께 복구되는지 검사한다. 검사 응답을 제어해 정상 판정, 재시작 후 재시도 소진, 잘못된 이벤트와 유효한 거부 판정을 검증한다.
 
 2026-12-23 x86 격리 브로커에서 단위 시험 7건과 Kafka 통합 시험 1건이 통과했다. 전송 뒤 트랜잭션을 취소했을 때 결과와 오프셋이 커밋되지 않았으며, 재기동 뒤 SQLite에 저장한 판정으로 처리했다. 요청 4건이 결과 2건과 DLT 2건으로 확정됐고, 최종 입력 오프셋은 4였다. 시험 전후 기존 컨테이너 16개의 ID와 이름이 일치했다.
 

@@ -93,14 +93,15 @@ def run_scan(cmd, wire):
 
 
 def evaluate(raw, source):
-    session, event, mime, size = source
     if isinstance(raw, dict):
         reason = raw.get("reason")
         decision = raw.get("decision")
         if decision == "RETRY" and isinstance(reason, str) and reason in RETRY_REASONS:
             return {"decision": decision, "reason": reason}
         if (
-            raw.get("sessionId") == session and raw.get("eventId") == event
+            raw.get("sessionId") == source.session and raw.get("eventId") == source.event_id
+            and raw.get("sourceVersionId") == source.source_version_id
+            and (source.source_version_id is not None or "sourceVersionId" not in raw)
             and type(raw.get("policyVersion")) is int and raw["policyVersion"] == POLICY_VERSION
         ):
             if decision == "REJECT" and isinstance(reason, str) and reason in REJECT_REASONS:
@@ -109,9 +110,10 @@ def evaluate(raw, source):
             if (
                 decision == "PASS" and reason == "clean" and isinstance(digest, str)
                 and re.fullmatch(r"[0-9a-f]{64}", digest)
-                and type(raw.get("bytes")) is int and raw["bytes"] == size and raw.get("contentType") == mime
+                and type(raw.get("bytes")) is int and raw["bytes"] == source.size and raw.get("contentType") == source.mime
             ):
-                return {"decision": decision, "reason": reason, "contentSha256": digest, "bytes": size, "contentType": mime}
+                return {"decision": decision, "reason": reason, "contentSha256": digest,
+                        "bytes": source.size, "contentType": source.mime}
     return {"decision": "RETRY", "reason": "scanner-response"}
 
 
@@ -167,10 +169,11 @@ def handle(db, consumer, producer, message, scan, pause=sleep):
         destination, key = DLT, dlt_key
         output.update(decision="REJECT", reason="invalid-event", attempts=0)
     else:
-        session, event, _, _ = source
         attempts, result = classify(db, message, wire, source, scan, pause)
-        destination, key = (DLT, dlt_key) if result["decision"] == "RETRY" else (RESULT, session)
-        output.update(result, sourceEventId=event, sessionId=session, attempts=attempts)
+        destination, key = (DLT, dlt_key) if result["decision"] == "RETRY" else (RESULT, source.session)
+        output.update(result, sourceEventId=source.event_id, sessionId=source.session, attempts=attempts)
+        if source.source_version_id is not None:
+            output.update(schemaVersion=2, sourceVersionId=source.source_version_id)
     if destination == DLT:
         output.update(sourceTopic=REQUEST, sourcePartition=message.partition(), sourceOffset=message.offset())
     publish(producer, consumer, message, destination, key, output)
