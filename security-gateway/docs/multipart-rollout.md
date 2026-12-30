@@ -130,6 +130,20 @@ python security-gateway/scripts/probe-lifecycle-delete-event.py "$MINIO_FIXTURE_
 
 공유 dev 정산을 켜기 전에 업로드 세션과 삭제 대상을 단일 세대로 묶는 근거, 키 교체 방지, 중복에도 한 번만 적용되는 정산, 알림 누락 시 별도 확인 경로를 마련한다. `GetObjectTagging`은 격리 시험에서 삭제 후 부재를 보조 확인했다. 규칙 유지 중 실제 삭제 전후의 판별과 최소 조회 권한을 별도로 검증한 뒤 운영 판단에 사용한다. [태그 조회 처리](https://github.com/minio/minio/blob/RELEASE.2025-06-13T11-33-47Z/cmd/object-handlers.go#L3058-L3105)
 
+### 버전이 있는 격리 원본의 회수 확인
+
+같은 MinIO Community 릴리스와 boto3 환경에서 아래 명령을 실행한다. 임시 MinIO는 루프백에 바인딩하며 합성 객체만 넣는다. 종료 시 임시 저장소를 정리한다.
+
+```bash
+python security-gateway/scripts/probe-lifecycle-delete-event.py "$MINIO_FIXTURE_BINARY" --versioned-proof
+```
+
+- 정확한 격리 키에 원본과 교체본, 미완료 멀티파트 두 건을 만든 후 삭제 표시를 추가했다. 최신 HEAD는 404였고 원본 버전의 태그 조회는 성공했다. ListObjectVersions와 ListMultipartUploads를 한 항목씩 페이지 조회하여 데이터 버전, 삭제 표시, 미완료 업로드를 각각 확인했다. [버전 목록 API](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListObjectVersions.html) · [미완료 멀티파트 목록 API](https://docs.aws.amazon.com/AmazonS3/latest/API/API_ListMultipartUploads.html)
+- 원본 버전만 삭제하면 지정 버전의 GetObjectTagging은 404 NoSuchVersion을 반환한다. 교체본과 미완료 업로드는 계속 조회됐다. 교체본 삭제와 미완료 업로드 중단이 모두 끝난 후 정확한 키에는 삭제 표시만 남았고, 접두사를 공유하는 다른 키의 업로드는 보존됐다. [버전별 태그 조회 API](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObjectTagging.html)
+- 승인 키에도 삭제 표시를 추가했다. 최신 HEAD는 404였지만 승인본 버전은 목록에 남았다. READY는 저장된 승인 버전 한 개가 실제로 읽히고 원본 버전 메타데이터와 기존 승인 증거가 일치해야 한다. REJECTED는 승인 키의 데이터 버전과 미완료 업로드가 모두 없어야 한다.
+
+공유 dev에서 버전별 정산을 활성화하기 전, 버킷의 버저닝 상태가 Enabled인지 확인하고 격리·승인 키의 전체 페이지를 확인할 최소 조회 권한을 검증한다. 조회 실패, 응답 불명확, 추가 데이터 버전 또는 미완료 업로드가 있으면 예약량을 유지한다. 조회 이후에도 다른 쓰기 주체가 같은 키에 업로드를 다시 시작할 수 있다. 정산 커밋 전까지 해당 키의 재생성을 막는 쓰기 경계를 함께 마련한다. 이 시험의 범위는 단일 임시 인스턴스의 API 응답과 합성 객체다. 실제 계정의 IAM, 버전별 lifecycle, 물리 디스크 회수량 및 DB 정산은 별도 검증이 필요하다.
+
 #### dev 상품 계정의 정산 읽기 권한 사전 점검
 
 [Commerce Foundry #1982](https://github.com/8llow8llowMe/commerce-foundry/pull/1982)의 정산은 격리 원본 태그 조회가 명시적인 `404 NoSuchKey`를 반환해야 진행된다. [정산 읽기 정책 예시](../retention/product-quarantine-read-policy.json.example)는 dev 격리 버킷의 `s3:GetBucketVersioning`과 같은 버킷 `quarantine/*`의 `s3:GetObjectTagging`만 추가한다. 적용을 승인받은 경우 실제 버킷 ARN으로 바꾸고 기존 상품 앱 정책에 별도 정책으로 연결한다. 수명주기 감사 계정과 검사 Worker의 권한은 각 역할의 정책에서 관리한다. [S3 태그 조회 권한](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObjectTagging.html)

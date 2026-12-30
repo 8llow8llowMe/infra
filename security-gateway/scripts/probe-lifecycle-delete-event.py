@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise MinIO Community delete notifications on a disposable loopback instance."""
+"""Exercise MinIO Community deletion and residual data on a disposable loopback instance."""
 
 import argparse
 from contextlib import contextmanager
@@ -80,7 +80,7 @@ def webhook(token, metadata):
 
 
 @contextmanager
-def minio_server(binary, lab, endpoint, token):
+def minio_server(binary, lab, endpoint=None, token=None):
     port = loopback_port()
     console = loopback_port()
     while console == port:
@@ -90,13 +90,16 @@ def minio_server(binary, lab, endpoint, token):
         "HOME": str(lab),
         "MINIO_ROOT_USER": access,
         "MINIO_ROOT_PASSWORD": secret,
-        "MINIO_NOTIFY_WEBHOOK_ENABLE_1": "on",
-        "MINIO_NOTIFY_WEBHOOK_ENDPOINT_1": endpoint,
-        "MINIO_NOTIFY_WEBHOOK_AUTH_TOKEN_1": token,
-        "MINIO_NOTIFY_WEBHOOK_QUEUE_DIR_1": str(lab / "queue"),
-        "MINIO_NOTIFY_WEBHOOK_QUEUE_LIMIT_1": "32",
     }
-    (lab / "queue").mkdir()
+    if endpoint is not None:
+        env.update({
+            "MINIO_NOTIFY_WEBHOOK_ENABLE_1": "on",
+            "MINIO_NOTIFY_WEBHOOK_ENDPOINT_1": endpoint,
+            "MINIO_NOTIFY_WEBHOOK_AUTH_TOKEN_1": token,
+            "MINIO_NOTIFY_WEBHOOK_QUEUE_DIR_1": str(lab / "queue"),
+            "MINIO_NOTIFY_WEBHOOK_QUEUE_LIMIT_1": "32",
+        })
+        (lab / "queue").mkdir()
     with (lab / "server.log").open("wb") as log:
         process = subprocess.Popen(
             [str(binary), "server", "--address", f"127.0.0.1:{port}", "--console-address",
@@ -118,7 +121,7 @@ def expect_missing(operation, code, **parameters):
     try:
         operation(Bucket=BUCKET, **parameters)
     except ClientError as error:
-        if error.response["Error"]["Code"] == code:
+        if error.response["Error"]["Code"] == code and error.response["ResponseMetadata"]["HTTPStatusCode"] == 404:
             return
         raise
     raise RuntimeError(f"{operation.__name__} succeeded, expected {code}")
@@ -134,16 +137,20 @@ def exercise(binary, timeout):
                 verify(url, access, secret, metadata, deliveries, timeout)
 
 
-def verify(url, access, secret, metadata, deliveries, timeout):
+def fixture_s3(url, access, secret):
     subprocess.run(["curl", "-q", "-fsS", "--noproxy", "*", "--retry", "10",
                     "--retry-connrefused", "--retry-delay", "1", "--max-time", "2",
                     url + "/minio/health/ready"], capture_output=True, check=True)
-    s3 = boto3.client("s3", endpoint_url=url, region_name="us-east-1",
+    return boto3.client("s3", endpoint_url=url, region_name="us-east-1",
                       aws_access_key_id=access, aws_secret_access_key=secret,
                       config=Config(proxies={}, connect_timeout=2, read_timeout=30,
                                     retries={"total_max_attempts": 1},
                                     request_checksum_calculation="when_required",
                                     s3={"addressing_style": "path"}))
+
+
+def verify(url, access, secret, metadata, deliveries, timeout):
+    s3 = fixture_s3(url, access, secret)
     s3.create_bucket(Bucket=BUCKET)
     s3.put_bucket_notification_configuration(Bucket=BUCKET, NotificationConfiguration={
         "QueueConfigurations": [{
@@ -222,15 +229,99 @@ def verify(url, access, secret, metadata, deliveries, timeout):
     print("PASS: all three control objects retained")
 
 
+def storage_state(s3, key):
+    page_options = {"Bucket": BUCKET, "Prefix": key, "PaginationConfig": {"PageSize": 1}}
+    versions, markers, uploads = set(), set(), set()
+    for page in s3.get_paginator("list_object_versions").paginate(**page_options):
+        versions.update(entry["VersionId"] for entry in page.get("Versions", []) if entry["Key"] == key)
+        markers.update(entry["VersionId"] for entry in page.get("DeleteMarkers", []) if entry["Key"] == key)
+    for page in s3.get_paginator("list_multipart_uploads").paginate(**page_options):
+        uploads.update(entry["UploadId"] for entry in page.get("Uploads", []) if entry["Key"] == key)
+    return versions, markers, uploads
+
+
+def verify_versioned_source(s3):
+    key = "quarantine/session + source"
+    approved = "approved/v1/session"
+    neighbor = key + "-neighbor"
+    s3.create_bucket(Bucket=BUCKET)
+    s3.put_bucket_versioning(Bucket=BUCKET, VersioningConfiguration={"Status": "Enabled"})
+    require(s3.get_bucket_versioning(Bucket=BUCKET).get("Status") == "Enabled",
+            "Fixture requires enabled bucket versioning")
+
+    source = s3.put_object(Bucket=BUCKET, Key=key, Body=b"synthetic original")["VersionId"]
+    s3.put_object_tagging(
+        Bucket=BUCKET, Key=key, VersionId=source, Tagging={"TagSet": [TAG]},
+    )
+    approved_version = s3.copy_object(
+        Bucket=BUCKET, Key=approved,
+        CopySource={"Bucket": BUCKET, "Key": key, "VersionId": source},
+        MetadataDirective="REPLACE", Metadata={"source-version-id": source},
+        TaggingDirective="REPLACE", Tagging="",
+    )["VersionId"]
+    replacement = s3.put_object(Bucket=BUCKET, Key=key, Body=b"synthetic replacement")["VersionId"]
+    s3.put_object(Bucket=BUCKET, Key=neighbor, Body=b"prefix neighbor")
+    uploads = {s3.create_multipart_upload(Bucket=BUCKET, Key=key)["UploadId"] for _ in range(2)}
+    other_upload = s3.create_multipart_upload(Bucket=BUCKET, Key=neighbor)["UploadId"]
+
+    marker = s3.delete_object(Bucket=BUCKET, Key=key)["VersionId"]
+    expect_missing(s3.head_object, "404", Key=key)
+    require(s3.get_object_tagging(Bucket=BUCKET, Key=key, VersionId=source)["TagSet"] == [TAG],
+            "The source must remain readable behind a delete marker")
+    require(storage_state(s3, key) == ({source, replacement}, {marker}, uploads),
+            "Paginated lists must include both exact-key versions and unfinished uploads")
+    print("PASS: HEAD 404 with delete marker, both data versions and both unfinished uploads present")
+
+    s3.delete_object(Bucket=BUCKET, Key=key, VersionId=source)
+    expect_missing(s3.get_object_tagging, "NoSuchVersion", Key=key, VersionId=source)
+    require(storage_state(s3, key) == ({replacement}, {marker}, uploads),
+            "Deleting the captured version must leave the replacement and uploads visible")
+    print("PASS: exact source tag lookup returned NoSuchVersion while other data remained")
+
+    s3.delete_object(Bucket=BUCKET, Key=key, VersionId=replacement)
+    require(storage_state(s3, key) == (set(), {marker}, uploads),
+            "Pending uploads must be visible without completed versions")
+    for upload_id in uploads:
+        s3.abort_multipart_upload(Bucket=BUCKET, Key=key, UploadId=upload_id)
+    require(storage_state(s3, key) == (set(), {marker}, set()),
+            "Prefix-neighbor data and uploads must not count as the exact source key")
+    require(storage_state(s3, neighbor)[2] == {other_upload}, "Prefix-neighbor upload missing")
+    print("PASS: replacement and pending uploads disappear independently; marker and neighbor remain")
+
+    require(storage_state(s3, approved) == ({approved_version}, set(), set()),
+            "Approved key must contain exactly the recorded version")
+    ready = s3.head_object(Bucket=BUCKET, Key=approved)
+    require(ready["VersionId"] == approved_version and ready["Metadata"] == {"source-version-id": source},
+            "Latest approved object must match recorded source and approval versions")
+    approval_marker = s3.delete_object(Bucket=BUCKET, Key=approved)["VersionId"]
+    expect_missing(s3.head_object, "404", Key=approved)
+    require(storage_state(s3, approved) == ({approved_version}, {approval_marker}, set()),
+            "HEAD 404 must not make the approval version disappear")
+    print("PASS: a delete marker also hides an approved copy without removing its bytes")
+
+
+def exercise_versioned(binary):
+    with tempfile.TemporaryDirectory(prefix="minio-versioned-proof-") as directory:
+        with minio_server(binary, Path(directory)) as (url, access, secret):
+            verify_versioned_source(fixture_s3(url, access, secret))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("minio", type=Path, help=f"path to trusted MinIO {RELEASE} binary")
     parser.add_argument("--timeout", type=int, default=75, help="webhook delivery deadline in seconds")
+    parser.add_argument(
+        "--versioned-proof", action="store_true",
+        help="exercise versioned storage evidence instead of lifecycle webhook delivery",
+    )
     args = parser.parse_args()
     binary = args.minio.resolve(strict=True)
     version = subprocess.run([str(binary), "--version"], capture_output=True, text=True, check=True)
     require(f"version {RELEASE} " in version.stdout, f"Requires MinIO {RELEASE}")
-    exercise(binary, args.timeout)
+    if args.versioned_proof:
+        exercise_versioned(binary)
+    else:
+        exercise(binary, args.timeout)
 
 
 if __name__ == "__main__":
