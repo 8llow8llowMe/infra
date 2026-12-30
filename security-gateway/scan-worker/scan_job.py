@@ -1,5 +1,6 @@
 """Handle one keyed multipart scan request on a Linux worker host."""
 import argparse
+from dataclasses import dataclass
 from hashlib import sha256
 import json
 import os
@@ -33,6 +34,15 @@ class Hold(Exception):
         self.retryable = retryable
 
 
+@dataclass(frozen=True)
+class ScanRequest:
+    session: str
+    event_id: str
+    mime: str
+    size: int
+    source_version_id: str | None = None
+
+
 def parse_record(line):
     try:
         if len(line) > MAX_RECORD or not line.endswith(b"\n"):
@@ -44,17 +54,27 @@ def parse_record(line):
         event_id = event["eventId"]
         mime = payload["expectedContentType"]
         size = payload["expectedBytes"]
+        schema_version = event["schemaVersion"]
         if (
             str(UUID(session)) != session or str(UUID(event_id)) != event_id
             or session.encode("ascii") != key or event["aggregateId"] != session
             or event["eventType"] != "multipart-upload-scan-requested" or event["producer"] != "product"
             or event["aggregateType"] != "multipart-upload"
-            or type(event["schemaVersion"]) is not int or event["schemaVersion"] != 1
+            or type(schema_version) is not int or schema_version not in (1, 2)
+            or "sourceVersionId" in event
             or payload["objectKey"] != f"quarantine/{session}"
             or type(size) is not int or not 0 < size <= MEDIA_LIMITS[mime]
         ):
             raise ValueError
-        return session, event_id, mime, size
+        version_id = None
+        if schema_version == 2:
+            version_id = payload["sourceVersionId"]
+            # This MinIO release returns UUIDs. Reject the S3 null-version sentinel and malformed values.
+            if not isinstance(version_id, str) or str(UUID(version_id)) != version_id:
+                raise ValueError
+        elif "sourceVersionId" in payload:
+            raise ValueError
+        return ScanRequest(session, event_id, mime, size, version_id)
     except (ValueError, KeyError, TypeError, AttributeError) as error:
         raise Hold("invalid-event", False) from error
 
@@ -95,16 +115,17 @@ def service_label():
     return ["--label", f"{SERVICE_LABEL}={service}"] if service else []
 
 
-def download(args, config, session, size, target):
+def download(args, config, request, target):
     name = f"multipart-read-{uuid4().hex}"
+    version_flag = ["--version-id", request.source_version_id] if request.source_version_id is not None else []
     cmd = [
         "docker", "run", *HARDEN, *service_label(), "--name", name, "--memory", "128m", "--memory-swap", "128m", "--pids-limit", "64",
         "--network", args.network, "--user", f"{os.getuid()}:{os.getgid()}", "--tmpfs", "/tmp:rw,noexec,nosuid,size=16m",
         *mount(config, "/run/minio"), args.mc_image, "--config-dir", "/run/minio", "--no-color", "--quiet",
-        "cat", f"quarantine/{args.bucket}/quarantine/{session}",
+        "cat", *version_flag, f"quarantine/{args.bucket}/quarantine/{request.session}",
     ]
     digest = sha256()
-    remaining = size
+    remaining = request.size
     deadline = monotonic() + 150
     try:
         with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
@@ -170,7 +191,7 @@ def inspect_file(args, database, target, mime):
     raise Hold("scanner-response", True)
 
 
-def process(args, result, session, mime, size):
+def process(args, result, request):
     import fcntl
 
     workspace = private_dir(args.workspace)
@@ -182,14 +203,14 @@ def process(args, result, session, mime, size):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as error:
             raise Hold("worker-busy", True) from error
-        if shutil.disk_usage(workspace).free < size + 512 * MIB:
+        if shutil.disk_usage(workspace).free < request.size + 512 * MIB:
             raise Hold("staging-space", True)
         snapshot(args.signatures)
         with TemporaryDirectory(prefix="scan-", dir=workspace) as scratch:
             target = Path(scratch) / "object"
-            digest = download(args, config, session, size, target)
-            inspect_file(args, snapshot(args.signatures), target, mime)
-    result.update(decision="PASS", reason="clean", contentSha256=digest, bytes=size, contentType=mime)
+            digest = download(args, config, request, target)
+            inspect_file(args, snapshot(args.signatures), target, request.mime)
+    result.update(decision="PASS", reason="clean", contentSha256=digest, bytes=request.size, contentType=request.mime)
 
 
 def main():
@@ -200,11 +221,13 @@ def main():
     os.umask(0o077)
     result = {"policyVersion": POLICY_VERSION}
     try:
-        session, event_id, mime, size = parse_record(sys.stdin.buffer.readline(MAX_RECORD + 1))
+        request = parse_record(sys.stdin.buffer.readline(MAX_RECORD + 1))
         if sys.stdin.buffer.read(1):
             raise Hold("invalid-event", False)
-        result.update(eventId=event_id, sessionId=session)
-        process(args, result, session, mime, size)
+        result.update(eventId=request.event_id, sessionId=request.session)
+        if request.source_version_id is not None:
+            result["sourceVersionId"] = request.source_version_id
+        process(args, result, request)
     except Hold as error:
         result.update(decision="RETRY" if error.retryable else "REJECT", reason=error.reason)
     except subprocess.TimeoutExpired:

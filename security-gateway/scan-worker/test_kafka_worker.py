@@ -6,15 +6,16 @@ from tempfile import TemporaryDirectory
 from time import monotonic
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 from uuid import uuid4
 
 from kafka_worker import DLT, REQUEST, RESULT, checkpoint, classify, clients, evaluate, handle, journal, save
-from scan_job import Hold
+from scan_job import Hold, ScanRequest
 
 FIXTURE = {"bootstrap.servers": "127.0.0.1:9092"}
 
 
-def request():
+def request(source_version_id=None):
     session = str(uuid4())
     event = str(uuid4())
     body = {
@@ -23,13 +24,18 @@ def request():
         "payload": {"sessionId": session, "objectKey": f"quarantine/{session}",
                     "expectedContentType": "image/png", "expectedBytes": 128},
     }
-    return (session, event, "image/png", 128), json.dumps(body).encode()
+    if source_version_id is not None:
+        body["schemaVersion"] = 2
+        body["payload"]["sourceVersionId"] = source_version_id
+    return ScanRequest(session, event, "image/png", 128, source_version_id), json.dumps(body).encode()
 
 
 def scan_pass(source):
-    session, event, mime, size = source
-    return {"policyVersion": 1, "sessionId": session, "eventId": event, "decision": "PASS", "reason": "clean",
-            "contentSha256": "a" * 64, "bytes": size, "contentType": mime}
+    result = {"policyVersion": 1, "sessionId": source.session, "eventId": source.event_id, "decision": "PASS",
+              "reason": "clean", "contentSha256": "a" * 64, "bytes": source.size, "contentType": source.mime}
+    if source.source_version_id is not None:
+        result["sourceVersionId"] = source.source_version_id
+    return result
 
 
 class ResultContractTest(unittest.TestCase):
@@ -47,6 +53,35 @@ class ResultContractTest(unittest.TestCase):
         result = evaluate({"decision": "RETRY", "reason": "fixture-raw-value"}, source)
         self.assertEqual({"decision": "RETRY", "reason": "scanner-response"}, result)
 
+    def test_v2_pass_and_rejection_require_the_same_version(self):
+        source, _ = request(str(uuid4()))
+        for verdict in (scan_pass(source), {**scan_pass(source), "decision": "REJECT", "reason": "detection"}):
+            with self.subTest(decision=verdict["decision"]):
+                self.assertEqual(verdict["decision"], evaluate(verdict, source)["decision"])
+                self.assertEqual("RETRY", evaluate({**verdict, "sourceVersionId": str(uuid4())}, source)["decision"])
+                verdict.pop("sourceVersionId")
+                self.assertEqual("RETRY", evaluate(verdict, source)["decision"])
+
+    def test_valid_v2_result_and_dlt_carry_the_request_version(self):
+        source, raw = request(str(uuid4()))
+        message = SimpleNamespace(topic=lambda: REQUEST, key=lambda: source.session.encode(), value=lambda: raw,
+                                  offset=lambda: 1, partition=lambda: 0)
+        reject = {**scan_pass(source), "decision": "REJECT", "reason": "detection"}
+        retry = {"decision": "RETRY", "reason": "object-read-failed"}
+        for result, topic, expected_key, attempts in (
+            (scan_pass(source), RESULT, source.session, 1),
+            (reject, RESULT, source.session, 1),
+            (retry, DLT, "0:1", 3),
+        ):
+            with self.subTest(decision=result["decision"]):
+                with closing(journal(":memory:")) as db, patch("kafka_worker.publish") as publish:
+                    handle(db, None, None, message, lambda _: result, pause=lambda _: None)
+                _, _, _, destination, key, output = publish.call_args.args
+                self.assertEqual((topic, expected_key), (destination, key))
+                self.assertEqual((2, source.source_version_id, source.event_id, attempts),
+                                 (output["schemaVersion"], output["sourceVersionId"], output["sourceEventId"], output["attempts"]))
+                self.assertEqual(result["decision"], output["decision"])
+
     def test_checkpoint_rejects_changed_bytes_and_drops_old_policy_results(self):
         message = SimpleNamespace(partition=lambda: 1, offset=lambda: 3)
         with closing(journal(":memory:")) as db:
@@ -60,7 +95,7 @@ class ResultContractTest(unittest.TestCase):
 
     def test_signature_outage_defers_without_spending_an_attempt(self):
         source, raw = request()
-        wire = source[0].encode() + b"\t" + raw + b"\n"
+        wire = source.session.encode() + b"\t" + raw + b"\n"
         message = SimpleNamespace(partition=lambda: 0, offset=lambda: 1)
         with closing(journal(":memory:")) as db:
             with self.assertRaises(Hold) as deferred:
@@ -129,14 +164,14 @@ class KafkaTransactionTest(unittest.TestCase):
         admin = AdminClient(FIXTURE)
         for future in admin.create_topics([NewTopic(t, 1, 1) for t in (REQUEST, RESULT, DLT)]).values():
             future.result(20)
-        passed, pass_body = request()
+        passed, pass_body = request(str(uuid4()))
         retried, retry_body = request()
         rejected, reject_body = request()
         producer = Producer(FIXTURE)
-        producer.produce(REQUEST, key=passed[0], value=pass_body)
-        producer.produce(REQUEST, key=retried[0], value=retry_body)
+        producer.produce(REQUEST, key=passed.session, value=pass_body)
+        producer.produce(REQUEST, key=retried.session, value=retry_body)
         producer.produce(REQUEST, key="invalid", value=b'{"fixture":"raw-body-must-not-reach-dlt"}')
-        producer.produce(REQUEST, key=rejected[0], value=reject_body)
+        producer.produce(REQUEST, key=rejected.session, value=reject_body)
         self.assertEqual(0, producer.flush(15))
         origin = TopicPartition(REQUEST, 0)
 
@@ -183,17 +218,18 @@ class KafkaTransactionTest(unittest.TestCase):
                 fourth = receive(consumer)
                 self.assertEqual(3, fourth.offset())
                 handle(db, consumer, tx, fourth, lambda _: {
-                    "policyVersion": 1, "sessionId": rejected[0], "eventId": rejected[1],
+                    "policyVersion": 1, "sessionId": rejected.session, "eventId": rejected.event_id,
                     "decision": "REJECT", "reason": "mime-mismatch",
                 })
                 self.assertEqual(4, consumer.committed([origin], 10)[0].offset)
                 self.assertEqual(0, db.execute("SELECT count(*) FROM checkpoint").fetchone()[0])
 
         (result_key, result), (rejected_key, denied) = self.outputs(RESULT, 2)
-        self.assertEqual(passed[0].encode(), result_key)
+        self.assertEqual(passed.session.encode(), result_key)
         self.assertEqual("PASS", result["decision"])
-        self.assertEqual(passed[1], result["sourceEventId"])
-        self.assertEqual(rejected[0].encode(), rejected_key)
+        self.assertEqual(passed.event_id, result["sourceEventId"])
+        self.assertEqual((2, passed.source_version_id), (result["schemaVersion"], result["sourceVersionId"]))
+        self.assertEqual(rejected.session.encode(), rejected_key)
         self.assertEqual(("REJECT", "mime-mismatch"), (denied["decision"], denied["reason"]))
         self.assertNotIn("contentSha256", denied)
         retry, invalid = [output for _, output in self.outputs(DLT, 2)]
