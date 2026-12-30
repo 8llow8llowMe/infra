@@ -167,6 +167,25 @@ python security-gateway/scripts/probe-lifecycle-delete-event.py "$MINIO_FIXTURE_
 ```
 
 
+#### 버전 지정 업로드의 쓰기 경계
+
+[전용 격리 쓰기 정책 예시](../retention/versioned-quarantine-writer-policy.json.example)는 v2 전용 버킷의 `quarantine/*`에 객체 읽기, 멀티파트 생성·조각·완료, 조각 목록 조회와 중단 권한을 준다. 상품 서비스가 서버 내부에서 사용하는 격리 업로드 역할로 한정한다. 승인 사본을 만드는 권한과 정산 조회 권한은 각각 해당 접두어와 역할에 맞게 검증한다. 공개 입구에는 승인된 `UploadPart` 서명 URL만 전달하고 생성·완료·중단은 상품 API를 거친다.
+
+```bash
+python security-gateway/scripts/probe-lifecycle-delete-event.py "$MINIO_FIXTURE_BINARY" \
+  --versioned-proof --reader-mc "$MINIO_FIXTURE_MC_BINARY" --write-boundary
+```
+
+- 시험에서는 장기 자격증명 없이 서명 URL로 합성 조각을 올렸다. 같은 URL을 완료 직후와 원본 버전 삭제 후에 다시 요청하자 `404 NoSuchUpload`였고, 중단한 업로드도 같은 응답이었다. 버전 목록과 미완료 목록에서 재요청으로 생긴 데이터가 없음을 확인했다. [S3 UploadPart 응답](https://docs.aws.amazon.com/AmazonS3/latest/API/API_UploadPart.html)
+- 격리 쓰기 계정은 조각 목록과 중단을 수행했고, 다른 버킷·승인 키에 멀티파트를 열거나 버전을 삭제하거나 버저닝을 변경할 수 없었다. 정산 조회 계정도 새 업로드 생성이 거부됐다.
+- 같은 서버 쓰기 계정으로 원본이 사라진 키에 **새** 업로드를 만들면 `If-None-Match: *`가 있는 완료도 성공했고, 새 버전 ID가 생겼다. 조각 URL이 닫힌 이후에도 정산에는 별도의 서버 쓰기 통제가 필요하다. [S3 완료 사전 조건](https://docs.aws.amazon.com/AmazonS3/latest/API/API_CompleteMultipartUpload.html)
+
+공유 dev 적용 전에 다음 경계를 확인한다.
+
+1. 격리 키와 승인 키를 만들 수 있는 앱·자동화·관리자 계정을 대조한다. 상품 서비스의 전용 자격증명은 서버 안에서만 사용하고, 배치·운영 도구에 재사용하는 권한과 배포에 남아 있는 포괄적 쓰기 정책을 제거하거나 별도 제한한다. 이 MinIO 릴리스는 인증된 요청을 계정 IAM으로 판단한다. 익명 버킷 정책으로 인증된 쓰기 권한이 차단된다고 가정하지 않는다. [고정 MinIO의 요청 인가](https://github.com/minio/minio/blob/RELEASE.2025-06-13T11-33-47Z/cmd/auth-handler.go#L418-L512)
+2. 서버는 새 세션에 미사용 키를 할당하고, 종료된 세션의 기존 키에서는 새 업로드 생성과 승인 복사를 허용하지 않는다. 생성·완료·승인 재시도에는 동일한 세션의 상태와 저장된 업로드 ID·버전만 사용한다. 현재 상품 서비스는 S3 업로드 생성 전에 세션 lease를 갱신하고 S3 호출 결과를 별도 트랜잭션에서 기록한다. lease 만료 시점에 생성 결과가 지연되거나 기록이 실패한 경우를 별도로 시험한다. 완료 응답이 불명확하거나 동일 키에 미완료 업로드가 남으면 목록으로 확인하고 정산을 보류한다.
+3. 정산은 같은 키로 쓸 수 있는 작업이 끝난 뒤 조회하고 기록한다. 종료 판정과 정산 사이에 새 쓰기가 열리지 않도록 앱의 쓰기 진입점과 세션 전이를 함께 검증한다. 운영자 복구로 별도 쓰기가 필요하면 해당 세션 정산을 보류하고 정확한 키의 버전·미완료 업로드를 다시 확인한다.
+
 #### dev 상품 계정의 정산 읽기 권한 사전 점검
 
 [Commerce Foundry #1982](https://github.com/8llow8llowMe/commerce-foundry/pull/1982)의 정산은 격리 원본 태그 조회가 명시적인 `404 NoSuchKey`를 반환해야 진행된다. [정산 읽기 정책 예시](../retention/product-quarantine-read-policy.json.example)는 dev 격리 버킷의 `s3:GetBucketVersioning`과 같은 버킷 `quarantine/*`의 `s3:GetObjectTagging`만 추가한다. 적용을 승인받은 경우 실제 버킷 ARN으로 바꾸고 기존 상품 앱 정책에 별도 정책으로 연결한다. 수명주기 감사 계정과 검사 Worker의 권한은 각 역할의 정책에서 관리한다. [S3 태그 조회 권한](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObjectTagging.html)
