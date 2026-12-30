@@ -135,7 +135,7 @@ python security-gateway/scripts/probe-lifecycle-delete-event.py "$MINIO_FIXTURE_
 [Commerce Foundry #1982](https://github.com/8llow8llowMe/commerce-foundry/pull/1982)의 정산은 격리 원본 태그 조회가 명시적인 `404 NoSuchKey`를 반환해야 진행된다. [정산 읽기 정책 예시](../retention/product-quarantine-read-policy.json.example)는 dev 격리 버킷의 `s3:GetBucketVersioning`과 같은 버킷 `quarantine/*`의 `s3:GetObjectTagging`만 추가한다. 적용을 승인받은 경우 실제 버킷 ARN으로 바꾸고 기존 상품 앱 정책에 별도 정책으로 연결한다. 수명주기 감사 계정과 검사 Worker의 권한은 각 역할의 정책에서 관리한다. [S3 태그 조회 권한](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObjectTagging.html)
 
 1. 상품 서비스가 직접 호출하는 dev MinIO HTTPS 주소를 사용한다. 실제 상품 앱 자격증명은 Vault에서 안전한 로컬 프로필 또는 프로세스 환경의 `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`로 제공한다. 관리자 계정으로 실행하면 승인 경로의 태그 조회 차단을 확인할 수 없다. 명령행과 로그에는 자격증명을 남기지 않는다.
-2. 개발 어드민에서 기존 업로드 경로로 올린 합성 파일 하나의 `quarantine/<session-uuid>`를 준비한다. 도구는 태그 조회와 버저닝 조회만 수행한다. 사설 CA가 필요하면 신뢰하는 CA 파일을 `--ca-bundle`로 지정한다. Python 3.10 이상과 앞 절에서 사용한 boto3 `1.43.0`으로 실행한다.
+2. 개발 어드민에서 기존 업로드 경로로 올린 합성 파일이 `READY`가 되면, 격리 원본과 승인 사본이 함께 남은 세션의 `quarantine/<session-uuid>`를 준비한다. 도구는 태그 조회·버저닝 조회와 승인 사본의 HEAD만 수행한다. 승인 사본 HEAD에는 상품 계정의 기존 승인 경로 읽기 권한을 사용한다. 사설 CA가 필요하면 신뢰하는 CA 파일을 `--ca-bundle`로 지정한다. Python 3.10 이상과 앞 절에서 사용한 boto3 `1.43.0`으로 실행한다.
 
    ```sh
    python security-gateway/scripts/check-quarantine-read-access.py \
@@ -144,10 +144,13 @@ python security-gateway/scripts/probe-lifecycle-delete-event.py "$MINIO_FIXTURE_
      --profile "$DEV_PRODUCT_S3_PROFILE"
    ```
 
-3. 미버전 버킷 조회, 존재하는 격리 키의 태그 응답, 임의의 미존재 격리 키에 대한 `404 NoSuchKey`, 대응하는 승인 키에 대한 `403 AccessDenied`를 모두 확인해야 도구가 0으로 종료한다. 태그 값과 키는 출력하지 않는다. 존재 키 조회는 빈 태그도 성공이다. 환경 자격증명 방식은 명령에서 `--profile`을 생략한다.
+3. 미버전 버킷 조회, 존재하는 격리 키의 태그 응답, 임의의 미존재 격리 키에 대한 `404 NoSuchKey`, 승인 사본 HEAD 성공과 해당 사본의 태그 조회 `403 AccessDenied`를 모두 확인해야 도구가 0으로 종료한다. 이 MinIO 릴리스에서는 목록 조회가 가능한 계정이 존재하지 않는 승인 키의 태그를 조회하면 `404 NoSuchKey`를 받을 수 있다. 승인 사본이 없으면 권한 판정을 보류한다. 태그 값과 키는 출력하지 않는다. 격리 키 조회는 빈 태그도 성공이다. 환경 자격증명 방식은 명령에서 `--profile`을 생략한다.
 4. 상품 서비스는 세션 UUID를 원본 키로 생성하고 완료·서명 발급을 세션 상태로 제한한다. 공개 인그레스는 허용된 조각 PUT만 전달한다. 상품 앱의 S3 계정은 멀티파트를 위해 여전히 해당 접두사의 `s3:PutObject`를 갖는다. 이 읽기 점검은 세션 종료 후 내부 앱·자동화·관리자 계정이 동일 키에 새 객체를 쓸 수 없다는 증거를 제공하지 않는다. 활성화 전에 해당 버킷의 IAM·그룹·서비스 계정·버킷 정책과 기존 쓰기 도구를 대조하고, 태깅 시점부터 정산 확정까지 원본 키 재생성이 차단되는 방식을 검증한다. 권한을 대조할 때 상품 서비스의 업로드 완료·중단·승인 복사 경로를 함께 검증한다.
 
 권한 시험과 쓰기 경계 검증이 모두 끝날 때까지 공유 dev의 정산 스위치를 꺼 둔다. 이미 연결한 읽기 정책을 되돌릴 때는 스위치를 먼저 끄고 추가한 별도 정책만 분리한다. 기존 MinIO 권한, 만료 규칙, 객체 및 정산 기록은 보존한다.
+
+- 공유 dev의 실제 상품 계정에 `cf-dev-quarantine-retention-read-v1`을 별도 정책으로 연결하고 기존 정책을 보존했다. 적용 후 버저닝 조회는 미설정, 기존 격리 키의 태그 조회는 200, 미존재 격리 키는 `404 NoSuchKey`였다. 존재하는 승인 사본은 HEAD 200과 태그 조회 `403 AccessDenied`를 반환했다. 현재 상품 계정에 직접 연결된 기존 정책에는 격리 접두사의 조건 없는 `s3:PutObject` 허용이 있다. 적용 전후 활성 만료 규칙은 없었고 정산 스위치는 false였다. 권한을 원복하려면 관리용 MinIO 별칭에서 해당 dev 상품 계정의 이 읽기 정책만 분리한다.
+- 같은 MinIO 릴리스의 격리 시험에서 `CompleteMultipartUpload`의 `If-None-Match: *`로 기존 객체를 덮어쓰려 하면 412를 반환했다. 그러나 원본이 사라진 후에는 별도로 만들어 둔 업로드의 완료가 같은 키에서 성공했다. 이 조건은 기존 객체의 교체 방지에 사용할 수 있고, 삭제 후 키 재사용 방지에는 쓰기 경계 또는 객체 세대 식별이 추가로 필요하다. [S3 멀티파트 완료 사전 조건](https://docs.aws.amazon.com/AmazonS3/latest/API/API_CompleteMultipartUpload.html)
 
 ### 복구
 
