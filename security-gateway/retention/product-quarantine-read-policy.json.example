@@ -1,0 +1,15 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": ["s3:GetBucketVersioning"],
+      "Resource": ["arn:aws:s3:::REPLACE_WITH_DEV_QUARANTINE_BUCKET"]
+    },
+    {
+      "Effect": "Allow",
+      "Action": ["s3:GetObjectTagging"],
+      "Resource": ["arn:aws:s3:::REPLACE_WITH_DEV_QUARANTINE_BUCKET/quarantine/*"]
+    }
+  ]
+}
