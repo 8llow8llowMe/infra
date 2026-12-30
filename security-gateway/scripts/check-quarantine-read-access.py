@@ -68,9 +68,16 @@ def check_access(client, bucket, known_key):
     require_tag_error(client, bucket, f"quarantine/{identifier}", 404, "NoSuchKey")
     print("PASS: absent quarantine key returned HTTP 404 NoSuchKey")
 
-    # Probe the matching approved path. MinIO must reject tagging reads even when the object is absent.
     existing_id = known_key.removeprefix("quarantine/")
-    require_tag_error(client, bucket, f"approved/v1/{existing_id}", 403, "AccessDenied")
+    approved_key = f"approved/v1/{existing_id}"
+    try:
+        client.head_object(Bucket=bucket, Key=approved_key)
+    except ClientError as error:
+        if error.response["ResponseMetadata"]["HTTPStatusCode"] == 404:
+            raise PreflightError("could not verify the matching approved fixture; use a READY synthetic session") from error
+        raise
+    # MinIO may answer NoSuchKey for an absent approved key before evaluating tag access.
+    require_tag_error(client, bucket, approved_key, 403, "AccessDenied")
     print("PASS: approved-path tag lookup returned HTTP 403 AccessDenied")
 
 
