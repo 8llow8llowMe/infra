@@ -2,8 +2,10 @@
 """Exercise MinIO Community deletion and residual data on a disposable loopback instance."""
 
 import argparse
+import base64
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
+import hashlib
 from http.server import BaseHTTPRequestHandler, HTTPServer
 import json
 from pathlib import Path
@@ -14,7 +16,10 @@ import subprocess
 import tempfile
 from threading import Thread
 import time
+from urllib.error import HTTPError, URLError
 from urllib.parse import unquote_plus
+from urllib.request import HTTPRedirectHandler, ProxyHandler, Request, build_opener
+from xml.etree import ElementTree
 
 import boto3
 from botocore.config import Config
@@ -27,6 +32,7 @@ MC_RELEASE = "RELEASE.2025-08-13T08-35-41Z"
 VERSIONED_READER_POLICY = (
     Path(__file__).resolve().parent.parent / "retention" / "versioned-retention-reader-policy.json.example"
 )
+VERSIONED_WRITER_POLICY = VERSIONED_READER_POLICY.with_name("versioned-quarantine-writer-policy.json.example")
 EXPIRED = "quarantine/expired + original"
 MANUAL = "quarantine/manual"
 SPOOFED = "quarantine/manual-with-ilm-agent"
@@ -147,7 +153,7 @@ def fixture_s3(url, access, secret):
                     url + "/minio/health/ready"], capture_output=True, check=True)
     return boto3.client("s3", endpoint_url=url, region_name="us-east-1",
                       aws_access_key_id=access, aws_secret_access_key=secret,
-                      config=Config(proxies={}, connect_timeout=2, read_timeout=30,
+                      config=Config(proxies={}, signature_version="s3v4", connect_timeout=2, read_timeout=30,
                                     retries={"total_max_attempts": 1},
                                     request_checksum_calculation="when_required",
                                     s3={"addressing_style": "path"}))
@@ -368,13 +374,13 @@ def verify_reader_boundaries(root, reader):
     print("PASS: foreign bucket, broad object lists, cross-prefix reads and mutations are denied")
 
 
-def fixture_reader(mc, lab, url, access, secret):
-    policy_text = VERSIONED_READER_POLICY.read_text(encoding="utf-8").replace(
+def fixture_identity(mc, lab, url, access, secret, name, template):
+    policy_text = template.read_text(encoding="utf-8").replace(
         "REPLACE_WITH_DEDICATED_V2_BUCKET", BUCKET,
     )
-    policy_path = lab / "reader-policy.json"
+    policy_path = lab / f"{name}.json"
     policy_path.write_text(policy_text, encoding="utf-8")
-    user = "fixture-retention-reader"
+    user = f"fixture-{name}"
     password = secrets.token_hex(24)
     command = [str(mc), "--config-dir", str(lab / "mc"), "admin"]
     host = url.removeprefix("http://")
@@ -386,11 +392,14 @@ def fixture_reader(mc, lab, url, access, secret):
 
     for arguments in (
         ("user", "add", "fixture", user, password),
-        ("policy", "create", "fixture", "retention-reader", str(policy_path)),
-        ("policy", "attach", "fixture", "retention-reader", "--user", user),
+        ("policy", "create", "fixture", name, str(policy_path)),
+        ("policy", "attach", "fixture", name, "--user", user),
     ):
         result = admin(*arguments)
         require(result.returncode == 0, f"mc admin {' '.join(arguments[:2])} failed")
+
+    if template != VERSIONED_READER_POLICY:
+        return fixture_s3(url, user, password)
 
     unsupported_policy = json.loads(policy_text)
     # Test the unsupported permission independently of the valid reader policy.
@@ -408,15 +417,116 @@ def fixture_reader(mc, lab, url, access, secret):
     return fixture_s3(url, user, password)
 
 
-def exercise_versioned(binary, mc):
+def require_denied(operation, **parameters):
+    try:
+        operation(**parameters)
+    except ClientError as error:
+        require(error.response["ResponseMetadata"]["HTTPStatusCode"] == 403,
+                f"{operation.__name__} must return 403")
+    else:
+        raise RuntimeError(f"{operation.__name__} succeeded outside the write boundary")
+
+
+def signed_part(writer, key, upload_id):
+    data = b"synthetic multipart data"
+    checksum = base64.b64encode(hashlib.sha256(data).digest()).decode("ascii")
+    params = {
+        "Bucket": BUCKET, "Key": key, "UploadId": upload_id, "PartNumber": 1,
+        "ContentLength": len(data), "ChecksumSHA256": checksum,
+    }
+    url = writer.generate_presigned_url("upload_part", Params=params, ExpiresIn=300)
+    headers = {"Content-Length": str(len(data)), "x-amz-checksum-sha256": checksum}
+    request = Request(url, data=data, headers=headers, method="PUT")
+    require(request.host.startswith("127.0.0.1:"), "Signed fixture upload must use loopback")
+    return request
+
+
+def put_signed_part(http, request, expect_closed=False):
+    try:
+        with http.open(request, timeout=5) as response:
+            require(not expect_closed and response.status == 200, "Unexpected signed part upload success")
+            return response.headers["ETag"]
+    except HTTPError as error:
+        with error:
+            payload = ElementTree.fromstring(error.read(4096))
+            require(expect_closed and error.code == 404 and payload.findtext("Code") == "NoSuchUpload",
+                    f"Unexpected signed part HTTP status {error.code}")
+    except URLError:
+        raise RuntimeError("Could not connect to the loopback multipart fixture") from None
+    return None
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def complete_signed_fixture(writer, key, http):
+    upload = writer.create_multipart_upload(Bucket=BUCKET, Key=key)["UploadId"]
+    request = signed_part(writer, key, upload)
+    etag = put_signed_part(http, request)
+    require(etag, "Initial signed upload must return an ETag")
+    parts = writer.list_parts(Bucket=BUCKET, Key=key, UploadId=upload)["Parts"]
+    require(len(parts) == 1 and parts[0]["ETag"] == etag, "Writer must list its uploaded part")
+    completed = writer.complete_multipart_upload(
+        Bucket=BUCKET, Key=key, UploadId=upload, IfNoneMatch="*",
+        MultipartUpload={"Parts": [{"ETag": etag, "PartNumber": 1}]},
+    )
+    require(completed.get("VersionId") not in (None, "", "null"), "Expected a real object version")
+    return request, completed["VersionId"]
+
+
+def verify_write_boundary(root, reader, writer):
+    http = build_opener(ProxyHandler({}), NoRedirect())
+    complete_key = "quarantine/completed-boundary"
+    abort_key = "quarantine/aborted-boundary"
+    other_bucket = "other-writer-fixture"
+    root.create_bucket(Bucket=other_bucket)
+
+    require_denied(reader.create_multipart_upload, Bucket=BUCKET, Key=complete_key)
+    require_denied(writer.create_multipart_upload, Bucket=other_bucket, Key=complete_key)
+    require_denied(writer.create_multipart_upload, Bucket=BUCKET, Key="approved/v1/outside-scope")
+    require_denied(writer.put_bucket_versioning, Bucket=BUCKET,
+                   VersioningConfiguration={"Status": "Suspended"})
+
+    request, version = complete_signed_fixture(writer, complete_key, http)
+    put_signed_part(http, request, expect_closed=True)
+    require_denied(writer.delete_object, Bucket=BUCKET, Key=complete_key, VersionId=version)
+    root.delete_object(Bucket=BUCKET, Key=complete_key, VersionId=version)
+    put_signed_part(http, request, expect_closed=True)
+    require(storage_state(reader, complete_key) == (set(), set(), set()),
+            "A closed signed request must not create a replacement version or multipart upload")
+
+    upload = writer.create_multipart_upload(Bucket=BUCKET, Key=abort_key)["UploadId"]
+    aborted_request = signed_part(writer, abort_key, upload)
+    put_signed_part(http, aborted_request)
+    writer.abort_multipart_upload(Bucket=BUCKET, Key=abort_key, UploadId=upload)
+    put_signed_part(http, aborted_request, expect_closed=True)
+    require(storage_state(reader, abort_key) == (set(), set(), set()),
+            "A signed part for an aborted upload must not leave versions or unfinished uploads")
+    print("PASS: signed parts stay closed after completion, version removal and abort")
+
+    # Model the server-side writer as a separate caller with full create/complete access.
+    _, replacement = complete_signed_fixture(writer, complete_key, http)
+    require(replacement != version and storage_state(reader, complete_key) == ({replacement}, set(), set()),
+            "The server writer can create a new generation after removal; the application must fence this")
+    print("PASS: a fresh server-side initiation can still recreate the key; settlement must fence writers")
+
+
+def exercise_versioned(binary, mc, write_boundary):
     with tempfile.TemporaryDirectory(prefix="minio-versioned-proof-") as directory:
         lab = Path(directory)
         with minio_server(binary, lab) as (url, access, secret):
             root = fixture_s3(url, access, secret)
-            reader = fixture_reader(mc, lab, url, access, secret) if mc else root
+            reader = root
+            if mc:
+                reader = fixture_identity(mc, lab, url, access, secret, "retention-reader", VERSIONED_READER_POLICY)
             verify_versioned_source(root, reader)
             if mc:
                 verify_reader_boundaries(root, reader)
+            if write_boundary:
+                writer = fixture_identity(mc, lab, url, access, secret, "quarantine-writer", VERSIONED_WRITER_POLICY)
+                verify_write_boundary(root, reader, writer)
 
 
 def main():
@@ -431,7 +541,13 @@ def main():
         "--reader-mc", type=Path,
         help=f"exercise a read-only identity with trusted mc {MC_RELEASE}; requires --versioned-proof",
     )
+    parser.add_argument(
+        "--write-boundary", action="store_true",
+        help="verify closed UploadPart URLs and quarantine writer scope; requires --reader-mc",
+    )
     args = parser.parse_args()
+    if args.write_boundary and not args.reader_mc:
+        parser.error("--write-boundary requires --reader-mc")
     if args.reader_mc and not args.versioned_proof:
         parser.error("--reader-mc requires --versioned-proof")
     binary = args.minio.resolve(strict=True)
@@ -442,7 +558,7 @@ def main():
         if mc:
             mc_version = subprocess.run([str(mc), "--version"], capture_output=True, text=True, check=True)
             require(f"version {MC_RELEASE} " in mc_version.stdout, f"Requires mc {MC_RELEASE}")
-        exercise_versioned(binary, mc)
+        exercise_versioned(binary, mc, args.write_boundary)
     else:
         exercise(binary, args.timeout)
 
