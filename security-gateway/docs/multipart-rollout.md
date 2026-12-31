@@ -232,6 +232,7 @@ python security-gateway/scripts/check-quarantine-read-access.py \
 - dev 전용 비공개 v2 버킷의 버저닝을 확인했다. 상품 계정에는 격리 쓰기·승인 복사 정책을, 검사 Worker에는 지정 버전 읽기 정책을 전용 버킷에만 연결했다. 합성 객체로 지정 버전 읽기와 승인 복사를 확인하고 사전 시험 객체만 정리했다.
 - backend-1 사설 게이트웨이, storage 릴레이·공용 Nginx의 허용 조각 경로와 검사 Worker의 버킷을 전환했다. 허용 Origin의 OPTIONS는 204, 비허용 Origin은 403, MinIO 헬스는 200이었다. Vault v24와 상품 Jenkins #297에서 v2 신규 발급과 4 GiB 한도를 확인했다.
 - 실제 dev 어드민 API에서 128×128 PNG의 세션 생성, 서명 조각 PUT, 조각 체크섬 확인, 완료와 검사 `READY`까지 통과했다. DB에서 원본·승인 사본의 버전 ID와 승인 SHA-256 일치를 확인했다. 격리 원본과 승인 사본의 익명 GET은 각각 403이었고 Kafka DLT 두 곳은 비어 있었다. 800 MiB·1 GiB 재시험은 충분한 quota가 있는 별도 개발 계정으로 진행한다. v2 자동 정산은 비활성이다.
+- 같은 개발 계정으로 33 MiB v2 세션을 만들고 첫 32 MiB 조각을 보냈다. 두 번째 조각의 전송을 중단한 뒤 첫 조각만 남았음을 목록에서 확인하고, 두 번째 조각만 재발급·재전송했다. 조각별 크기와 SHA-256이 맞았고 시험 세션을 취소하니 DB 예약량이 원래 값으로 돌아왔다. 별도로 [루프백 전송 시험](../README.md#멀티파트-전송-검증)에서 800 MiB 및 1 GiB 조립과 버전 지정 조회를 검증했다.
 - 호스트별 백업은 `/var/backups/infra-dev-multipart-v2-kv22/`에 있다. backend-1은 `gateway-policy.conf`, storage는 `relay-object.map`과 `dispatch.conf`, 검사 Worker 호스트는 `worker.env`를 보관한다. 위 복구 절차에 따라 발급 중단과 v2 작업 종료를 먼저 확인하고, 대상 파일을 백업 내용으로 덮어쓴 뒤 인그레스는 구문 검사 후 reload, Worker는 재시작한다. Vault v22에 기록된 버킷 및 발급 설정을 CAS로 복원할 때 개발 사용자 한도 4 GiB는 유지한다.
 
 #### dev 상품 계정의 정산 읽기 권한 사전 점검

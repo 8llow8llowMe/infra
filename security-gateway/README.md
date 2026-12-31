@@ -47,7 +47,7 @@ backend-1은 ARM64 4코어이며 사전 조사에서 가용 메모리 약 2.3 Gi
 
 ## 멀티파트 전송 검증
 
-격리 프로젝트에만 임시 MinIO를 추가한다. 운영 컨테이너와 동일한 ARM64 이미지 ID를 확인해 사용한다. 호스트에 Python, Boto3와 OpenSSL 3가 필요하다. 서비스 포트 8444와 MinIO 제어 포트 19090은 호스트 루프백에 한정되며 테스트 데이터는 실행마다 생성하는 비공개 버킷에 쓴다.
+격리 프로젝트에만 임시 MinIO를 추가한다. 실제 배포와 같은 MinIO 릴리스를 선택하고 실습 호스트 아키텍처에 맞는 로컬 이미지 ID를 확인한다. 호스트에 Python, Boto3와 OpenSSL 3가 필요하다. 서비스 포트 8444와 MinIO 제어 포트 19090은 호스트 루프백에 한정되며 테스트 데이터는 실행마다 생성하는 비공개 버킷에 쓴다.
 
 ```sh
 GATEWAY_FIXTURE_BROWSER_ORIGIN=https://admin.gateway.test \
@@ -59,6 +59,10 @@ GATEWAY_FIXTURE_BROWSER_ORIGIN=https://admin.gateway.test \
 `GATEWAY_FIXTURE_BROWSER_ORIGIN`에는 경로 없는 HTTPS Origin 하나를 지정한다. 기본값은 `https://admin.gateway.test`다. 게이트웨이는 이 Origin의 PUT 사전 요청에 응답하고 PUT 응답에서 `ETag`를 노출한다. Origin에 따른 응답은 `Vary: Origin`을 사용하고 쿠키 권한은 허용하지 않는다. 요청의 업로드 권한은 MinIO가 SigV4 서명으로 확인한다. [브라우저 CORS 규칙](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/CORS) · [S3 UploadPart](https://docs.aws.amazon.com/AmazonS3/latest/API/API_UploadPart.html)
 
 검증기는 허용·비허용 Origin의 사전 요청, 실제 PUT 응답 헤더, 원격 조각의 번호·ETag·체크섬과 조립 크기를 확인한다. 게이트웨이는 임시 CA로 MinIO의 인증서 체인과 `minio.fixture.test` SNI를 검증한다. MinIO에는 클라이언트가 서명한 `gateway.test:8444` HTTP Host와 원본 경로·쿼리를 전달한다. 검증기는 사설 인증서의 정상 이름·불일치·미신뢰 CA도 확인한다.
+
+`GATEWAY_FIXTURE_VERSIONED=1`을 추가하면 새 비공개 버킷에 버저닝을 켠다. 두 크기의 완료 응답에서 `VersionId`를 받아 해당 버전의 HEAD와 바이트 수를 확인한다. 시험이 만든 버전만 지운 뒤 버전·삭제 표시·미완료 업로드가 0건인지 확인한다. 기본값 `0`은 기존 미버전 시험이다. 파일은 전송용 합성 바이트이며, 실제 미디어의 검사와 공유 dev 계정 quota는 개발 앱에서 따로 검증한다. [S3 완료 응답](https://docs.aws.amazon.com/AmazonS3/latest/API/API_CompleteMultipartUpload.html) · [버전 지정 삭제](https://docs.aws.amazon.com/AmazonS3/latest/API/API_DeleteObject.html)
+
+2026-12-31에 backend-1 루프백에서 storage와 동일한 ARM64 MinIO 이미지로 두 모드를 검증했다. 버저닝 모드의 800 MiB(25조각)는 PUT 합계 12.10초, 1 GiB(32조각)는 15.38초였다. 미버전 모드의 PUT 합계는 각각 12.43초와 15.79초였다. 두 모드 모두 중단된 조각의 재전송, CORS·ETag, 비공개 조회, 조각 한도 및 시험 데이터 정리를 확인했다.
 
 실행마다 새 테스트 볼륨과 이틀 유효한 실습 CA·서버 인증서를 만든다. CA 서명 키는 인증서 생성 직후 제거한다. 기본 lab 리스너를 복구한 뒤 성공한 실행의 테스트 볼륨과 임시 MinIO, 인증서와 비밀 파일을 정리한다. 실패한 실행의 볼륨 이름은 `.runtime/minio/volume`에서 확인할 수 있다. 개발 배치와 복구 순서는 [멀티파트 개발 연결 절차](docs/multipart-rollout.md)를 따른다.
 
