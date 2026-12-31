@@ -3,6 +3,11 @@
   "Statement": [
     {
       "Effect": "Allow",
+      "Action": ["s3:GetBucketVersioning", "s3:ListBucketMultipartUploads"],
+      "Resource": ["arn:aws:s3:::REPLACE_WITH_DEDICATED_V2_BUCKET"]
+    },
+    {
+      "Effect": "Allow",
       "Action": [
         "s3:PutObject",
         "s3:GetObject",

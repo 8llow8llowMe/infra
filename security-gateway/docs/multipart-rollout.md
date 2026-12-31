@@ -169,7 +169,7 @@ python security-gateway/scripts/probe-lifecycle-delete-event.py "$MINIO_FIXTURE_
 
 #### 버전 지정 업로드의 쓰기 경계
 
-[전용 격리 쓰기 정책 예시](../retention/versioned-quarantine-writer-policy.json.example)는 v2 전용 버킷의 `quarantine/*`에 객체 읽기, 멀티파트 생성·조각·완료, 조각 목록 조회와 중단 권한을 준다. 상품 서비스가 서버 내부에서 사용하는 격리 업로드 역할로 한정한다. 승인 사본을 만드는 권한과 정산 조회 권한은 각각 해당 접두어와 역할에 맞게 검증한다. 공개 입구에는 승인된 `UploadPart` 서명 URL만 전달하고 생성·완료·중단은 상품 API를 거친다.
+[전용 격리 쓰기 정책 예시](../retention/versioned-quarantine-writer-policy.json.example)는 v2 전용 버킷의 `GetBucketVersioning`·`ListBucketMultipartUploads`와 `quarantine/*`의 객체 읽기, 멀티파트 생성·조각·완료, 조각 목록 조회와 중단을 허용한다. 상품 서비스가 서버 내부에서 사용하는 격리 업로드 역할로 한정한다. 신규 v2 예약은 버저닝이 `Enabled`일 때만 가능하고, 기존 업로드 복구와 중단은 정확한 키의 미완료 목록을 사용한다. 두 조회 권한은 전용 버킷 ARN에만 부여한다. [상품 발급 조건](https://github.com/8llow8llowMe/commerce-foundry/pull/2010) 승인 사본을 만드는 권한과 정산 조회 권한은 각각 해당 접두어와 역할에 맞게 검증한다. 공개 입구에는 승인된 `UploadPart` 서명 URL만 전달하고 생성·완료·중단은 상품 API를 거친다.
 
 ```bash
 python security-gateway/scripts/probe-lifecycle-delete-event.py "$MINIO_FIXTURE_BINARY" \
@@ -185,6 +185,24 @@ python security-gateway/scripts/probe-lifecycle-delete-event.py "$MINIO_FIXTURE_
 1. 격리 키와 승인 키를 만들 수 있는 앱·자동화·관리자 계정을 대조한다. 상품 서비스의 전용 자격증명은 서버 안에서만 사용하고, 배치·운영 도구에 재사용하는 권한과 배포에 남아 있는 포괄적 쓰기 정책을 제거하거나 별도 제한한다. 이 MinIO 릴리스는 인증된 요청을 계정 IAM으로 판단한다. 익명 버킷 정책으로 인증된 쓰기 권한이 차단된다고 가정하지 않는다. [고정 MinIO의 요청 인가](https://github.com/minio/minio/blob/RELEASE.2025-06-13T11-33-47Z/cmd/auth-handler.go#L418-L512)
 2. 서버는 새 세션에 미사용 키를 할당하고, 종료된 세션의 기존 키에서는 새 업로드 생성과 승인 복사를 허용하지 않는다. 생성·완료·승인 재시도에는 동일한 세션의 상태와 저장된 업로드 ID·버전만 사용한다. 현재 상품 서비스는 S3 업로드 생성 전에 세션 lease를 갱신하고 S3 호출 결과를 별도 트랜잭션에서 기록한다. lease 만료 시점에 생성 결과가 지연되거나 기록이 실패한 경우를 별도로 시험한다. 완료 응답이 불명확하거나 동일 키에 미완료 업로드가 남으면 목록으로 확인하고 정산을 보류한다.
 3. 정산은 같은 키로 쓸 수 있는 작업이 끝난 뒤 조회하고 기록한다. 종료 판정과 정산 사이에 새 쓰기가 열리지 않도록 앱의 쓰기 진입점과 세션 전이를 함께 검증한다. 운영자 복구로 별도 쓰기가 필요하면 해당 세션 정산을 보류하고 정확한 키의 버전·미완료 업로드를 다시 확인한다.
+
+#### v1·v2 계정과 버킷의 사전 점검
+
+같은 MinIO에 기존 v1 버킷과 v2 전용 후보 버킷을 각각 준비한 뒤 로컬 SDK 프로필로 역할을 지정한다. 기존 v1 상품 계정, v2 업로드 계정, v2 정산 조회 계정은 각각 자신의 버킷 정책을 사용한다. 인증서 검증이 필요한 사설 CA는 `--ca-bundle`로 전달한다. 프로필의 자격증명과 버킷 응답의 객체·업로드 식별자는 출력하지 않는다.
+
+```bash
+python security-gateway/scripts/check-quarantine-read-access.py \
+  --endpoint "$DEV_QUARANTINE_ENDPOINT" --region "$DEV_QUARANTINE_REGION" \
+  --bucket "$DEV_V1_BUCKET" --profile "$DEV_V1_PRODUCT_PROFILE" \
+  --versioned-bucket "$DEV_V2_BUCKET" --v2-writer-profile "$DEV_V2_WRITER_PROFILE" \
+  --v2-reader-profile "$DEV_V2_READER_PROFILE"
+```
+
+- v1 계정으로 기존 버킷에 버저닝 상태가 없는지 확인한다. v2 업로드·정산 계정은 후보 버킷에서 `Enabled`와 미완료 업로드 목록 조회를 확인한다.
+- 양쪽 계정에서 상대 버킷의 버저닝·미완료 업로드 목록 조회가 `403 AccessDenied`인지 확인한다. 버전 목록은 v2 정산 계정의 격리·승인 접두어에서만 조회하고, v2 업로드 계정의 버전 목록과 정산 계정의 무접두어 버전 목록은 거부돼야 한다.
+- 명령의 모든 요청은 읽기 전용이다. 실제 쓰기·중단·승인 권한 검증은 합성 버킷에서 수행한다. 상품 서비스와 Worker의 연결 버킷 및 동일 키의 배타적 작성 권한은 전환 절차에서 따로 확인한다.
+- 현재 상품 서비스의 `MULTIPART_UPLOAD_BUCKET`과 검사 Worker의 `SCAN_BUCKET`은 각각 한 버킷을 지정한다. 기존 v1 세션을 유지하는 동안에는 앱이 저장된 세션 모드로, Worker가 검증된 이벤트 스키마로 각각 지정 버킷과 계정을 선택해야 한다. 업로드 발급 스위치 변경 뒤에도 이미 발급한 세션에 같은 저장소를 사용하고, 저장소 매핑이 누락된 작업은 보류한다.
+- 승인 사본의 조회·복사 권한과 공용 게이트웨이의 조각 PUT 경로는 별도로 확인한다. 개발 전용 버킷으로 v1·v2 세션, 서명 URL, 검사 및 승인 결과를 대조한 뒤 신규 발급과 자동 정산을 각 전환 절차에 맞춰 적용한다.
 
 #### dev 상품 계정의 정산 읽기 권한 사전 점검
 
