@@ -204,6 +204,28 @@ python security-gateway/scripts/check-quarantine-read-access.py \
 - 현재 상품 서비스의 `MULTIPART_UPLOAD_BUCKET`과 검사 Worker의 `SCAN_BUCKET`은 각각 한 버킷을 지정한다. 기존 v1 세션을 유지하는 동안에는 앱이 저장된 세션 모드로, Worker가 검증된 이벤트 스키마로 각각 지정 버킷과 계정을 선택해야 한다. 업로드 발급 스위치 변경 뒤에도 이미 발급한 세션에 같은 저장소를 사용하고, 저장소 매핑이 누락된 작업은 보류한다.
 - 승인 사본의 조회·복사 권한과 공용 게이트웨이의 조각 PUT 경로는 별도로 확인한다. 개발 전용 버킷으로 v1·v2 세션, 서명 URL, 검사 및 승인 결과를 대조한 뒤 신규 발급과 자동 정산을 각 전환 절차에 맞춰 적용한다.
 
+#### 공유 dev를 v2 전용으로 전환
+
+개발 검증에서 v1 신규 업로드를 계속 받을 필요가 없으면 상품 서비스와 Worker가 같은 dev 전용 v2 버킷 하나를 사용한다. 기존 v1 버킷과 세션·검사 결과·승인본은 비공개로 보존한다. 장기 이중 라우팅은 v1과 v2 작업을 동시에 받아야 하는 환경에 적용한다. 기존 v1 버킷은 버저닝 미설정 상태로 보존하고 새 후보 버킷에만 버저닝을 켠다. [버전 관리 상태](https://docs.aws.amazon.com/AmazonS3/latest/userguide/Versioning.html)
+
+1. **발급 중단과 기존 작업 확인**. 승인된 전환 시점에 dev `MULTIPART_UPLOAD_ISSUE_ENABLED`를 끈다. 이전에 발급한 URL의 유효 기간과 전송 중인 PUT를 확인하고, 기존 업로드의 완료·취소와 검사가 끝날 때까지 이전 설정을 유지한다. 다음 SQL은 dev DB를 읽기 전용으로 조회하며 식별자나 파일명을 출력하지 않는다.
+
+   ```bash
+   psql -X -v ON_ERROR_STOP=1 -f security-gateway/retention/audit-dev-v2-cutover.sql
+   ```
+
+   `database_has_pending_work`가 false이고 미완료 MPU, 검사 요청·결과 소비 지연, 미처리 DLT도 해소됐는지 따로 확인한다. 검사 요청과 처리 지문이 모두 없는 과거 행은 원본·예약량을 보존하고 기록한다. READY는 개발 검증에서 생성된 승인 사본까지 포함하므로 기존 참조가 필요한지 확인한다. 후보 버킷으로 변경하기 직전에 다시 실행한다.
+
+2. **quota 확인**. 기존 행은 계속 quota에 포함된다. 결과의 사용자·환경 집계치를 실제 서비스 한도와 대조한다. 같은 계정으로 800 MiB와 1 GiB를 연속 시험할 경우 환경과 그 계정에 각각 최소 1,912,602,624바이트의 여유가 필요하다. 한도가 부족하면 별도 승인된 dev 시험 계정을 사용하고, 과거 행·예약량 초기화는 별도 작업으로 다룬다.
+
+3. **후보 버킷과 경로 준비**. 비공개 후보 버킷에서 `Enabled` 상태를 확인한 후 #143의 세 계정 권한 점검을 실행한다. 상품 서비스의 승인 사본 권한과 Worker의 지정 버전 읽기를 합성 객체로 대조한다. 신규 등록할 경로는 기존 업로드 주소의 후보 버킷 조각 PUT에 한정하며 원본의 Host·경로·쿼리와 CORS를 확인한다. 기존 v1 버킷이나 검증에 사용 중인 승인 사본은 보존한다.
+
+4. **전환과 발급 재개**. 승인 전 dev Vault 버전 번호와 변경 키 이름, Worker 환경 파일, 게이트웨이의 기존 경로 설정을 기록하고 불러온 파일은 제한된 권한으로 백업한다. 발급이 중단된 상태에서 Vault의 dev 상품 설정과 Worker의 버킷·계정 설정을 함께 맞춘다. Worker 소비자 그룹과 오프셋은 유지한다. 게이트웨이 변경이 필요하면 구문 검증을 통과한 설정만 적용한다. v2로 생성·조각 PUT·완료·지정 버전 검사·승인 왕복을 검증한 뒤 dev 발급을 재개한다. 이 전환은 v2 자동 정산 활성화와 별도다.
+
+5. **복구**. 먼저 dev 신규 발급을 다시 멈춘다. 전환 이후 이미 생성된 v2 세션을 완료하거나 승인된 방법으로 정리하는 동안 해당 버킷·계정·라우팅을 유지한다. 작업을 소진한 뒤 Vault의 이전 값과 기존 Worker 설정, 게이트웨이의 이전 경로를 함께 복원한다. DB 행, Kafka 오프셋, 양쪽 버킷과 객체는 보존한다.
+
+공유 MinIO의 계정·정책과 dev Vault·Worker·인그레스 변경은 적용 계획과 영향 범위를 확인한 뒤 같은 작업 창에서 진행한다. 사전 점검과 후보 버킷 생성은 서비스의 실제 연결보다 먼저 진행할 수 있다.
+
 #### dev 상품 계정의 정산 읽기 권한 사전 점검
 
 [Commerce Foundry #1982](https://github.com/8llow8llowMe/commerce-foundry/pull/1982)의 정산은 격리 원본 태그 조회가 명시적인 `404 NoSuchKey`를 반환해야 진행된다. [정산 읽기 정책 예시](../retention/product-quarantine-read-policy.json.example)는 dev 격리 버킷의 `s3:GetBucketVersioning`과 같은 버킷 `quarantine/*`의 `s3:GetObjectTagging`만 추가한다. 적용을 승인받은 경우 실제 버킷 ARN으로 바꾸고 기존 상품 앱 정책에 별도 정책으로 연결한다. 수명주기 감사 계정과 검사 Worker의 권한은 각 역할의 정책에서 관리한다. [S3 태그 조회 권한](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObjectTagging.html)
