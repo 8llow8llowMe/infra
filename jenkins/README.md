@@ -424,7 +424,10 @@ trading-desk 백엔드 역할별 배포(api · collector · analyst 중 바뀐 �
 
 - 앱 레포 `shindonggeun/content-foundry`(**공개**). trading-desk 와 같은 agent 를 함께 쓴다 — API `deploy-backend-prod`, 화면 `deploy-frontend-prod`, CI 확인 `builder`.
 - 폴더 `content-foundry` 아래 멀티브랜치 잡 2개 — `content-foundry-api`(Script Path `Jenkinsfile-api`) · `content-foundry-web`(Script Path `Jenkinsfile-web`).
-  - 소스는 credential 없는 **Git**(`https://github.com/shindonggeun/content-foundry.git`), 브랜치는 **`main` 만**. PR 은 찾지 않는다 — fork 의 Jenkinsfile 이 운영 agent(docker 소켓)에서 돌면 안 된다.
-  - 사람이 **Build with Parameters** 로 시작한 빌드만 배포한다. 브랜치 인덱싱이 띄운 빌드는 NOT_BUILT 로 끝난다.
-- credential 은 폴더 범위 — `content-foundry-vault-role-id` · `content-foundry-vault-secret-id`(Secret text). 배포 lock 은 `content-foundry-prod-deploy`.
-- 첫 배포는 API → 화면 순서. 그다음 `ROLLBACK_DRILL` 로 되돌림을 한 번 시험한다.
+  - 소스는 **GitHub Branch Source**의 원본 저장소 `shindonggeun/content-foundry`다. **`main`만** 발견하며 PR·포크·태그 발견은 사용하지 않는다.
+  - 원본 저장소의 push webhook은 HTTPS와 SHA-256 서명 검증을 사용한다. `CF_AUTO_DEPLOY=true`이면 `main`의 push 이벤트가 자동 배포를 시작한다. 인덱싱만 시작 원인인 실행은 `NOT_BUILT`로 끝난다.
+  - 최신 `main`과 CI 결과를 확인하고, lock 안에서 적용 예정 SHA를 다시 대조한다. 배포 대상 변경이 없거나 이미 적용한 SHA는 교체를 생략한다.
+- Vault credential은 폴더 범위의 `content-foundry-vault-role-id`와 `content-foundry-vault-secret-id`다. 웹훅 서명용 값은 Jenkins Credentials에 두고, 배포 lock은 `content-foundry-prod-deploy`를 사용한다.
+- 공유 컨트롤러의 **GitHub API usage**는 한도에 가까울 때 대기하는 `ThrottleOnOver`다. 이전 정책으로 되돌릴 때는 `ThrottleForNormalize`를 선택한다.
+- 자동 배포를 멈추려면 `CF_AUTO_DEPLOY`를 해제하고 해당 작업의 대기열을 확인한다. 이미 교체를 시작한 빌드는 기동 확인과 복귀까지 마치게 한다. 버전 간 호환이 필요한 수동 배포는 API → 화면 순서로 진행하며, `ROLLBACK_DRILL`로 복귀를 시험할 수 있다.
+- 운영 검증은 [Content Foundry #350](https://github.com/shindonggeun/content-foundry/issues/350)과 [배포 절차](https://github.com/shindonggeun/content-foundry/blob/main/docs/infra-integration.md#jenkins로-배포)에 기록한다.
