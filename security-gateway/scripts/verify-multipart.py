@@ -25,6 +25,7 @@ PART_BYTES = 32 * MIB
 BUCKET = "gateway-quarantine"
 ORIGIN = "https://gateway.test:8444"
 BROWSER_ORIGIN = environ.get("GATEWAY_FIXTURE_BROWSER_ORIGIN", "https://admin.gateway.test")
+VERSIONED = environ.get("GATEWAY_FIXTURE_VERSIONED") == "1"
 CONTROL = "https://127.0.0.1:19090"
 BASIC = dict(region_name="us-east-1", config=Config(
     signature_version="s3v4", s3={"addressing_style": "path"},
@@ -143,6 +144,7 @@ def verify_upload(s3, signer, root, size):
     full_sha256 = checksum(full_part)
     headers = put_headers(full_sha256)
     completed = False
+    version_id = None
     proof = []
     started = time.monotonic()
     try:
@@ -180,9 +182,16 @@ def verify_upload(s3, signer, root, size):
         assert len(parts) == count and sum(part["Size"] for part in parts) == size
         for source, expected in zip(parts, proof, strict=True):
             assert all(source[name] == value for name, value in expected.items())
-        s3.complete_multipart_upload(**pending, MultipartUpload={"Parts": proof})
+        receipt = s3.complete_multipart_upload(**pending, MultipartUpload={"Parts": proof})
         completed = True
-        assert s3.head_object(**request)["ContentLength"] == size
+        if VERSIONED:
+            version_id = receipt.get("VersionId")
+            assert version_id and version_id != "null", "Multipart completion did not return a version"
+            object_head = s3.head_object(**request, VersionId=version_id)
+            assert object_head.get("VersionId") == version_id
+        else:
+            object_head = s3.head_object(**request)
+        assert object_head["ContentLength"] == size
         # The private bucket must also deny direct anonymous reads on the fixture API.
         try:
             urlopen(f"{CONTROL}/{BUCKET}/{key}", context=UPSTREAM_TLS, timeout=3).close()
@@ -193,10 +202,14 @@ def verify_upload(s3, signer, root, size):
         seconds = sum(elapsed_parts)
         print(f"{size // MIB} MiB: parts={count}, transfer_s={seconds:.2f}, "
               f"throughput_MiB_s={size / MIB / seconds:.2f}, "
-              f"full_check_s={time.monotonic() - started:.2f}, interrupted_part_retried=1")
+              f"full_check_s={time.monotonic() - started:.2f}, interrupted_part_retried=1, "
+              f"version_verified={int(VERSIONED)}")
     finally:
         if completed:
-            s3.delete_object(**request)
+            if not VERSIONED:
+                s3.delete_object(**request)
+            elif version_id and version_id != "null":
+                s3.delete_object(**request, VersionId=version_id)
         else:
             s3.abort_multipart_upload(**pending)
 
@@ -210,14 +223,18 @@ def main():
     s3 = boto3.client("s3", endpoint_url=CONTROL, verify=UPSTREAM_CA, **auth, **BASIC)
     signer = boto3.client("s3", endpoint_url=ORIGIN, **auth, **BASIC)
     s3.create_bucket(Bucket=BUCKET)
-    try:
-        with tempfile.TemporaryDirectory(prefix="sg-parts-") as folder:
-            for size in (800 * MIB, 1024 * MIB):
-                verify_upload(s3, signer, Path(folder), size)
-        assert not s3.list_multipart_uploads(Bucket=BUCKET).get("Uploads")
-        assert not s3.list_objects_v2(Bucket=BUCKET).get("Contents")
-    finally:
-        s3.delete_bucket(Bucket=BUCKET)
+    if VERSIONED:
+        s3.put_bucket_versioning(Bucket=BUCKET, VersioningConfiguration={"Status": "Enabled"})
+        assert s3.get_bucket_versioning(Bucket=BUCKET).get("Status") == "Enabled"
+    with tempfile.TemporaryDirectory(prefix="sg-parts-") as folder:
+        for size in (800 * MIB, 1024 * MIB):
+            verify_upload(s3, signer, Path(folder), size)
+    assert not s3.list_multipart_uploads(Bucket=BUCKET).get("Uploads")
+    assert not s3.list_objects_v2(Bucket=BUCKET).get("Contents")
+    if VERSIONED:
+        versions = s3.list_object_versions(Bucket=BUCKET)
+        assert not versions.get("Versions") and not versions.get("DeleteMarkers")
+    s3.delete_bucket(Bucket=BUCKET)
 
 
 if __name__ == "__main__":

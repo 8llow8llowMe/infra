@@ -13,6 +13,11 @@ if [[ ! "$browser_origin" =~ ^https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:[1-9][0-9]
   exit 1
 fi
 export GATEWAY_FIXTURE_BROWSER_ORIGIN="$browser_origin"
+GATEWAY_FIXTURE_VERSIONED=${GATEWAY_FIXTURE_VERSIONED:-0}
+case "$GATEWAY_FIXTURE_VERSIONED" in
+  0|1) export GATEWAY_FIXTURE_VERSIONED ;;
+  *) echo 'GATEWAY_FIXTURE_VERSIONED must be 0 or 1.' >&2; exit 1 ;;
+esac
 GATEWAY_FIXTURE_VOLUME="infra-security-gateway-lab-fixture-$(openssl rand -hex 8)"
 export GATEWAY_FIXTURE_VOLUME
 test -s .runtime/tls.crt
