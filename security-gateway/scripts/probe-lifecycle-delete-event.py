@@ -473,7 +473,7 @@ def complete_signed_fixture(writer, key, http):
         MultipartUpload={"Parts": [{"ETag": etag, "PartNumber": 1}]},
     )
     require(completed.get("VersionId") not in (None, "", "null"), "Expected a real object version")
-    return request, completed["VersionId"]
+    return request, completed["VersionId"], completed["ETag"]
 
 
 def verify_write_boundary(root, reader, writer):
@@ -483,13 +483,21 @@ def verify_write_boundary(root, reader, writer):
     other_bucket = "other-writer-fixture"
     root.create_bucket(Bucket=other_bucket)
 
+    require(writer.get_bucket_versioning(Bucket=BUCKET).get("Status") == "Enabled",
+            "Writer must be able to read versioning on the dedicated bucket")
+    require_denied(writer.get_bucket_versioning, Bucket=other_bucket)
+    require_denied(writer.list_multipart_uploads, Bucket=other_bucket, MaxUploads=1)
     require_denied(reader.create_multipart_upload, Bucket=BUCKET, Key=complete_key)
     require_denied(writer.create_multipart_upload, Bucket=other_bucket, Key=complete_key)
     require_denied(writer.create_multipart_upload, Bucket=BUCKET, Key="approved/v1/outside-scope")
     require_denied(writer.put_bucket_versioning, Bucket=BUCKET,
                    VersioningConfiguration={"Status": "Suspended"})
 
-    request, version = complete_signed_fixture(writer, complete_key, http)
+    request, version, etag = complete_signed_fixture(writer, complete_key, http)
+    head = writer.head_object(Bucket=BUCKET, Key=complete_key, VersionId=version)
+    require(head["VersionId"] == version and head["ETag"] == etag
+            and head["ContentLength"] == len(request.data),
+            "Writer must be able to confirm the exact completed version")
     put_signed_part(http, request, expect_closed=True)
     require_denied(writer.delete_object, Bucket=BUCKET, Key=complete_key, VersionId=version)
     root.delete_object(Bucket=BUCKET, Key=complete_key, VersionId=version)
@@ -500,14 +508,20 @@ def verify_write_boundary(root, reader, writer):
     upload = writer.create_multipart_upload(Bucket=BUCKET, Key=abort_key)["UploadId"]
     aborted_request = signed_part(writer, abort_key, upload)
     put_signed_part(http, aborted_request)
+    before_abort = writer.list_multipart_uploads(Bucket=BUCKET, Prefix=abort_key).get("Uploads", [])
+    require({(item["Key"], item["UploadId"]) for item in before_abort} == {(abort_key, upload)},
+            "Writer must find its unfinished upload by exact key")
     writer.abort_multipart_upload(Bucket=BUCKET, Key=abort_key, UploadId=upload)
+    after_abort = writer.list_multipart_uploads(Bucket=BUCKET, Prefix=abort_key).get("Uploads", [])
+    require(not after_abort, "Writer must see the unfinished upload disappear after abort")
+    print("PASS: writer can check v2 versioning, verify the exact version and list its multipart upload")
     put_signed_part(http, aborted_request, expect_closed=True)
     require(storage_state(reader, abort_key) == (set(), set(), set()),
             "A signed part for an aborted upload must not leave versions or unfinished uploads")
     print("PASS: signed parts stay closed after completion, version removal and abort")
 
     # Model the server-side writer as a separate caller with full create/complete access.
-    _, replacement = complete_signed_fixture(writer, complete_key, http)
+    _, replacement, _ = complete_signed_fixture(writer, complete_key, http)
     require(replacement != version and storage_state(reader, complete_key) == ({replacement}, set(), set()),
             "The server writer can create a new generation after removal; the application must fence this")
     print("PASS: a fresh server-side initiation can still recreate the key; settlement must fence writers")
